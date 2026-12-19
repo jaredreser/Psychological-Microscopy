@@ -1,6 +1,6 @@
 # Psychological Microscopy
 
-[Open the app](https://jaredreser.github.io/Psychological-Microscopy/) · [Download the local edition](https://github.com/jaredreser/Psychological-Microscopy/releases/latest/download/Psychological-Microscopy-local.zip) · [Release notes](https://github.com/jaredreser/Psychological-Microscopy/releases)
+[Open the app](https://jaredreser.github.io/Psychological-Microscopy/) · [Download the local edition](https://jaredreser.github.io/Psychological-Microscopy/downloads/v0.1.0/Psychological-Microscopy-local.zip) · [Release notes](https://github.com/jaredreser/Psychological-Microscopy/releases)
 
 A browser-based, local-first tool for reviewing your own speech, facial movement, gestures, and timing. Inspired by Jared Edward Reser’s [Psychological Microscopy](https://iteratedinsights.com/2026/01/05/psychological-super-resolution-what-ai-could-infer-from-minutes-of-interaction/) essay.
 
@@ -20,7 +20,7 @@ Use desktop Chrome or Edge with WebCodecs and WebGL. HTTPS or a loopback address
 
 ## Local edition
 
-Extract the entire ZIP from [Releases](https://github.com/jaredreser/Psychological-Microscopy/releases). Install [Node.js](https://nodejs.org/) 22.18 or newer. Open the extracted folder and run `node scripts/serve.mjs` in a terminal, or use the Windows or macOS launcher. Open [127.0.0.1:4174](http://127.0.0.1:4174/) and keep the server window open. All models, runtimes, fonts and app files are included in this download. There is no package installation step. Stop the server with Ctrl+C.
+[Download the ZIP](https://jaredreser.github.io/Psychological-Microscopy/downloads/v0.1.0/Psychological-Microscopy-local.zip) and extract the entire archive. Install [Node.js](https://nodejs.org/) 22.18 or newer. Open the extracted folder and run `node scripts/serve.mjs` in a terminal, or use the Windows or macOS launcher. Open [127.0.0.1:4174](http://127.0.0.1:4174/) and keep the server window open. All models, runtimes, fonts and app files are included in this download. There is no package installation step. Stop the server with Ctrl+C.
 
 ## Build from source
 
