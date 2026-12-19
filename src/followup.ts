@@ -36,7 +36,11 @@ export function questionFromAnswer(words: Word[]): FollowUp | null {
 
 // Make an independent, temporary audio clip of the second guided response.
 // Removing this recorder never stops the tracks used by the main recording.
-export function listenForFollowUp(stream: MediaStream, ready: (p: FollowUp) => void) {
+export function listenForFollowUp(
+  stream: MediaStream,
+  ready: (p: FollowUp) => void,
+  select: (words: Word[]) => FollowUp | null = questionFromAnswer,
+) {
   const chunks: Blob[] = []
   const rec = new MediaRecorder(new MediaStream(stream.getAudioTracks()))
   let active = true,
@@ -70,7 +74,7 @@ export function listenForFollowUp(stream: MediaStream, ready: (p: FollowUp) => v
       worker.onmessage = ({ data }) => {
         if (data.progress) return
         if (active && data.words) {
-          const result = questionFromAnswer(data.words)
+          const result = select(data.words)
           if (result) ready(result)
         }
         dispose()

@@ -1,8 +1,11 @@
+import { HistoryDetail } from './history-detail'
+import { trackingReport } from './tracking'
+import { studyAdvice, evidenceExport, millis } from './study-results'
+import { repairAdvice, spans } from './patterns'
 import { useMemo, useState } from 'react'
 import {
   Activity,
   BookOpen,
-  Check,
   Clock,
   Download,
   FileJson,
@@ -19,7 +22,17 @@ import {
 } from 'lucide-react'
 import { type Summary, type Session, type Context, download } from './session'
 import { fmt, q, metrics, type Mark, type Frame } from './signals'
-import { summary, compare, contextAdvice, observations, episodes, segments, readback } from './insights'
+import {
+  type Observation,
+  summary,
+  promptComparison,
+  compare,
+  contextAdvice,
+  observations,
+  episodes,
+  segments,
+  readback,
+} from './insights'
 import { ContextFields, Modal } from './common'
 import { markColor } from './timeline'
 import { Coach } from './coach'
@@ -121,17 +134,19 @@ export function Reference({ item, history }: { item: Summary; history: Summary[]
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ key, now, base, diff }) => (
-              <tr key={key}>
-                <td>{key}</td>
-                <td>{now ?? '—'}</td>
-                <td>{base ?? '—'}</td>
-                <td className={diff ? 'delta' : ''}>
-                  {diff != null && diff > 0 ? '+' : ''}
-                  {diff ?? '—'}
-                </td>
-              </tr>
-            ))}
+            {rows
+              .filter((x) => item.protocol !== 'Visual tracking' || x.now != null || x.base != null)
+              .map(({ key, now, base, diff }) => (
+                <tr key={key}>
+                  <td>{key}</td>
+                  <td>{now ?? '—'}</td>
+                  <td>{base ?? '—'}</td>
+                  <td className={diff ? 'delta' : ''}>
+                    {diff != null && diff > 0 ? '+' : ''}
+                    {diff ?? '—'}
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>
@@ -146,13 +161,15 @@ export function Reference({ item, history }: { item: Summary; history: Summary[]
           <small>This is a descriptive difference. It cannot tell you the cause.</small>
         </div>
       )}
+      <HistoryDetail item={item} history={history} />
       <small>— means insufficient evidence. Rates from short clips can vary widely.</small>
     </div>
   )
 }
 function SegmentTable({ session, open }: { session: Session; open: Open }) {
   const r = session.result,
-    parts = segments(r, session.chapters)
+    parts = segments(r, session.chapters).filter((p) => !['count', 'scene', 'prepare'].includes(p.key))
+  if (session.study?.type === 'tracking' || !parts.length) return null
   const reading = parts.find((p) => p.key === 'reading')
   const diffs = reading?.words.length ? readback(reading.words) : []
   return (
@@ -168,7 +185,13 @@ function SegmentTable({ session, open }: { session: Session; open: Open }) {
               <th>WPM</th>
               <th>Quiet</th>
               <th>Restarts</th>
-              {session.chapters.length > 0 && <th>First sound</th>}
+              {session.chapters.length > 0 && (
+                <>
+                  <th>First sound</th>
+                  <th>Voicing</th>
+                  <th>First word</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -183,7 +206,13 @@ function SegmentTable({ session, open }: { session: Session; open: Open }) {
                 <td>{p.pace ?? '—'}</td>
                 <td>{p.quiet == null ? '—' : p.quiet + '%'}</td>
                 <td>{p.restarts ?? '—'}</td>
-                {session.chapters.length > 0 && <td>{p.delay == null ? '—' : p.delay + ' ms'}</td>}
+                {session.chapters.length > 0 && (
+                  <>
+                    <td>{millis(p.delay)}</td>
+                    <td>{millis(p.voiced)}</td>
+                    <td>{millis(p.firstWord)}</td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
@@ -192,7 +221,7 @@ function SegmentTable({ session, open }: { session: Session; open: Open }) {
       <small>
         WPM includes pauses. Restarts count transcript repeats. Quiet time covers interior gaps.{' '}
         {session.chapters.length > 0 &&
-          'First sound includes noises and time spent reading the question.'}
+          'First sound includes noises. Voicing needs 60 ms of periodic sound. First word skips common fillers. All three can include time spent reading.'}
       </small>
       {reading && !!reading.words.length && (
         <details>
@@ -213,10 +242,19 @@ function SegmentTable({ session, open }: { session: Session; open: Open }) {
 export function Report({ session, history, open, context }: ReportProps) {
   const r = session.result,
     measures = metrics(r)
-  const insights = observations(session),
+  const visual =
+    session.study?.type === 'tracking' ? trackingReport(r, session.chapters, session.study) : null
+  const insights: Observation[] = [
+      studyAdvice(session),
+      promptComparison(session, history),
+      repairAdvice(r, session.chapters),
+      ...(session.study?.type === 'tracking' ? [] : observations(session)),
+    ].filter((x): x is NonNullable<typeof x> => x != null),
     advice = contextAdvice(session.context)
-  const groups = episodes(r.events)
-  const reflections = r.events.filter((m) => !m.dismiss && (m.note || m.reflection))
+  const groups = spans(r, session.chapters).flatMap((p) =>
+    episodes(r.events.filter((e) => e.t >= p.t && e.end <= p.end)),
+  )
+  const reflections = r.events.filter((m) => !m.dismiss && (m.note || m.reflection || m.repair))
   const counts = Array.from(new Set(reflections.map((m) => m.reflection).filter(Boolean)))
   return (
     <div className="stack report">
@@ -234,17 +272,33 @@ export function Report({ session, history, open, context }: ReportProps) {
         {session.kind === 'Sample'
           ? 'This is a simulation. The face is animated and the speech is synthesized. '
           : ''}
-        These observations describe this recording only. They cannot identify brain injury, age,
-        cognitive decline, or a mental health condition.
+        These observations describe this recording only. They cannot establish honesty, intent, brain
+        injury, age, cognitive decline, or a mental health condition.
       </div>
       <div className="stat-grid">
-        {(
-          [
-            ['Quiet time', measures['Quiet time (%)'], '%'],
-            ['Median gap', measures['Median gap (ms)'], ' ms'],
-            ['Words / min', measures['Words / min'], ''],
-            ['Face coverage', measures['Face coverage (%)'], '%'],
-          ] as const
+        {(visual
+          ? ([
+              ['Face coverage', measures['Face coverage (%)'], '%'],
+              ['Calibration check', visual.valid ? visual.checks : null, ' / 3'],
+              [
+                'Direction estimates',
+                visual.valid
+                  ? visual.rows.filter((x) => x.key !== 'validate' && x.estimate != null).length
+                  : null,
+                ' / 8',
+              ],
+              [
+                'Moving target',
+                visual.valid ? visual.trace.filter((x) => x.value != null).length : null,
+                ' / 20',
+              ],
+            ] as const)
+          : ([
+              ['Quiet time', measures['Quiet time (%)'], '%'],
+              ['Median gap', measures['Median gap (ms)'], ' ms'],
+              ['Words / min', measures['Words / min'], ''],
+              ['Face coverage', measures['Face coverage (%)'], '%'],
+            ] as const)
         ).map(([title, x, unit]) => (
           <div className="pane" key={title}>
             <small>{title}</small>
@@ -272,31 +326,33 @@ export function Report({ session, history, open, context }: ReportProps) {
               </p>
             </article>
           ))}
-          <div className="pane stack">
-            <h3>
-              <Activity /> Continuity and repair
-            </h3>
-            <p>
-              {groups.length
-                ? 'Speech and movement overlapped or occurred within 450 ms of one another. Replay the order at half speed. Did you resume the same gesture or start a new one?'
-                : 'No close pair of speech and movement events to review. Try a longer clip with both hands in view.'}
-            </p>
-            {groups.slice(0, 5).map((arr, i) => (
-              <div className="sequence" key={i}>
-                {arr.map((m, j) => (
-                  <button className="link" key={j} onClick={() => open(m.t, m)}>
-                    <i style={{ background: markColor(m.kind) }} />
-                    <time>{fmt(m.t, 2)}</time>
-                    {m.kind}
-                  </button>
-                ))}
-              </div>
-            ))}
-            <small>
-              Exploratory lens based on iterative updating. Coincidence in time is not evidence of
-              unconscious intent.
-            </small>
-          </div>
+          {session.study?.type !== 'tracking' && (
+            <div className="pane stack">
+              <h3>
+                <Activity /> Continuity and repair
+              </h3>
+              <p>
+                {groups.length
+                  ? 'Speech and movement overlapped or occurred within 450 ms of one another. Compare normal and slow playback. Check shifted timing in Patterns → Face & voice. Did you resume the same gesture or start a new one?'
+                  : 'No close pair of speech and movement events to review. Try a longer clip with both hands in view.'}
+              </p>
+              {groups.slice(0, 5).map((arr, i) => (
+                <div className="sequence" key={i}>
+                  {arr.map((m, j) => (
+                    <button className="link" key={j} onClick={() => open(m.t, m)}>
+                      <i style={{ background: markColor(m.kind) }} />
+                      <time>{fmt(m.t, 2)}</time>
+                      {m.kind}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              <small>
+                Exploratory lens based on iterative updating. Coincidence in time is not evidence of
+                unconscious intent.
+              </small>
+            </div>
+          )}
           <SegmentTable session={session} open={open} />
         </div>
         <div className="stack">
@@ -324,6 +380,17 @@ export function Report({ session, history, open, context }: ReportProps) {
                     {m.kind}
                   </button>
                   {m.reflection && <strong>{m.reflection}</strong>}
+                  {m.repair && (
+                    <p>
+                      {[
+                        m.repair,
+                        m.outcome,
+                        m.returnAt != null ? 'Marked return at ' + fmt(m.returnAt, 2) : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                   {m.note && <p>{m.note}</p>}
                 </div>
               ))}
@@ -350,15 +417,19 @@ export function Report({ session, history, open, context }: ReportProps) {
               </div>
             ))}
           </div>
-          <Reference item={summary(session)} history={history} />
-          <Coach session={session} />
+          <Reference
+            item={{ ...summary(session), tags: history.find((h) => h.id === session.id)?.tags }}
+            history={history}
+          />
+          {session.study?.type !== 'tracking' && <Coach session={session} />}
           <div className="pane stack">
             <h3>
               <ShieldCheck /> What to check
             </h3>
             <p>
-              Verify events in the original audio. Dismiss tracking errors and correct the transcript
-              before saving a baseline.
+              {visual
+                ? 'A dash means there was too little usable information. Check the replay for camera movement or reflections. Even a clear recording cannot assess an injury.'
+                : 'Verify events in the original audio. Dismiss tracking errors and correct the transcript before saving a baseline.'}
             </p>
             <p>
               New or worsening changes in speech, movement, memory, or mood deserve professional
@@ -375,6 +446,8 @@ const fields = [
   ['motion', 'Nose speed', 'height/s'],
   ['eye', 'Eye opening', 'ratio'],
   ['lip', 'Lip opening', 'ratio'],
+  ['spread', 'Mouth width', 'ratio'],
+  ['brow', 'Brow height', 'ratio'],
   ['speed', 'Mean wrist speed', 'height/s'],
   ['acceleration', 'Mean wrist acceleration magnitude', 'height/s²'],
   ['jerk', 'Mean wrist jerk magnitude', 'height/s³'],
@@ -474,7 +547,17 @@ export function DataPanel({ session, open }: { session: Session; open: Open }) {
                   <td>{Math.round(1000 * (m.end - m.t))} ms</td>
                   <td>{m.kind}</td>
                   <td>{m.dismiss ? 'Dismissed' : 'Included'}</td>
-                  <td>{[m.reflection, m.note].filter(Boolean).join(' · ') || '—'}</td>
+                  <td>
+                    {[
+                      m.reflection,
+                      m.repair,
+                      m.outcome,
+                      m.returnAt != null ? 'Return ' + fmt(m.returnAt, 2) : null,
+                      m.note,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -497,7 +580,12 @@ export function ExportPanel({ session, close }: { session: Session; close: () =>
           events: r.events,
           words: r.words,
           warnings: r.warnings,
-          observations: observations(session),
+          observations: [
+            studyAdvice(session),
+            repairAdvice(r, session.chapters),
+            ...(session.study?.type === 'tracking' ? [] : observations(session)),
+          ].filter(Boolean),
+          analysis: evidenceExport(session),
         },
         null,
         2,
@@ -514,7 +602,7 @@ export function ExportPanel({ session, close }: { session: Session; close: () =>
     )
     download(
       [
-        'time_sec,nose_speed,eye_ratio,lip_ratio,wrist_speed,wrist_acceleration,wrist_jerk,audio_rms,pitch_hz',
+        'time_sec,nose_speed,eye_ratio,lip_ratio,mouth_width_ratio,brow_height_ratio,wrist_speed,wrist_acceleration,wrist_jerk,audio_rms,pitch_hz',
         ...rows,
       ].join('\n'),
       'text/csv',
@@ -525,7 +613,8 @@ export function ExportPanel({ session, close }: { session: Session; close: () =>
     <Modal title="Export session" close={close}>
       <p>
         Downloads can contain personal data. Keep these files private. Session context and raw landmark
-        coordinates are excluded.
+        coordinates, listener feedback and draft text are excluded. JSON includes exercise results.
+        Spoken text can appear in the transcript.
       </p>
       <button onClick={saveJSON}>
         <FileJson />
@@ -568,7 +657,8 @@ export function HistoryPage({
   update: (list: Summary[]) => void
   start: () => void
 }) {
-  const [selected, select] = useState<Summary>()
+  const [selection, select] = useState<string>()
+  const selected = history.find((h) => h.id === selection)
   const [trash, remove] = useState<Summary>()
   return (
     <div className="page stack">
@@ -576,8 +666,9 @@ export function HistoryPage({
         <div className="eyebrow">On this device</div>
         <h1>Saved sessions</h1>
         <p>
-          Only the session title, date, task, duration, and summary measures are stored in this browser.
-          Your recordings, notes, transcripts, and context are excluded.
+          This browser stores titles, dates, tasks, duration and overall and per-prompt measures. Sleep,
+          energy and stress are optional. Recordings, listener feedback, notes, drafts and transcripts
+          are excluded.
         </p>
       </div>
       {history.length === 0 ? (
@@ -594,11 +685,12 @@ export function HistoryPage({
           {history.map((h) => (
             <div className="pane" key={h.id}>
               <div className="flex spread">
-                <button className="history-row plain" onClick={() => select(h)}>
+                <button className="history-row plain" onClick={() => select(h.id)}>
                   <span>
                     <strong>{h.name}</strong>
                     <small>
                       {dateLabel(h.date)} · {h.protocol || h.kind} · {fmt(h.duration, 0)}
+                      {h.tags ? ' · Context saved' : ''}
                     </small>
                   </span>
                 </button>
@@ -614,6 +706,16 @@ export function HistoryPage({
         <Modal title={selected.name} wide close={() => select(undefined)}>
           <p>{dateLabel(selected.date)}</p>
           <Reference item={selected} history={history} />
+          {selected.tags && (
+            <button
+              onClick={() => {
+                const { tags, ...without } = selected
+                update(history.map((h) => (h.id === selected.id ? without : h)))
+              }}
+            >
+              Remove saved context only
+            </button>
+          )}
         </Modal>
       )}
       {trash && (

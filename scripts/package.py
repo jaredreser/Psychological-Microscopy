@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "release" / "Psychological-Microscopy-local.zip"
 PREFIX = "Psychological-Microscopy/"
 GUIDE = """Psychological Microscopy
-Local edition | Research prototype for self-reflection
+Local edition 0.2.0 | Research prototype for self-reflection
 
 1. Extract the entire ZIP into its own folder.
 2. Install Node.js 22.18 or newer from https://nodejs.org/ if needed.
@@ -26,8 +26,10 @@ Local edition | Research prototype for self-reflection
    This address only works on this computer. Do not open index.html directly.
    If port 4174 is busy, close any earlier copy of this local server.
 5. Select Explore sample session to try it without a camera.
-   Select a possible restart in Events, set 0.5x and click Replay.
-   Honest mirror links observations to the original moments.
+   Select a possible restart and compare normal and half speed.
+   Open Patterns to explore pauses, repairs and face and voice timing.
+   Try an exercise from the home screen for a guided comparison.
+   Social mirror lets a consenting listener give feedback on this device.
 6. Export any detailed results you want to keep before closing the tab.
    Press Ctrl+C in the server window when you are finished.
 
@@ -36,14 +38,14 @@ video are processed on your device. Saving a summary is optional. The
 online and offline editions have separate local histories. Keep using
 the same address and browser profile for comparisons.
 
-There is no medical diagnosis or video-based health screening. Persistent
+The app cannot determine honesty, intent or health from video. Persistent
 or concerning changes deserve professional care. Seek immediate help
 for sudden confusion, weakness or difficulty speaking.
 
-See README.md for the method and privacy details. Licenses are in
+See README.md and RESEARCH.md for method and privacy details. Licenses are in
 LICENSE, THIRD_PARTY.md, dist/dependencies.txt and dist/*-LICENSE.txt.
 """
-FILES = ["scripts/serve.mjs", "scripts/coach.mjs", "README.md", "THIRD_PARTY.md", "LICENSE"]
+FILES = ["scripts/serve.mjs", "scripts/coach.mjs", "README.md", "RESEARCH.md", "THIRD_PARTY.md", "LICENSE"]
 STARTERS = {
     "START-HERE.txt": GUIDE,
     "Start.cmd": '@echo off\r\ncd /d "%~dp0"\r\nnode scripts\\serve.mjs\r\nif errorlevel 1 pause\r\n',
@@ -72,6 +74,8 @@ def main():
             data = (ROOT / name).read_text(encoding="utf-8")
             if name == "THIRD_PARTY.md":
                 data = data.replace("public/", "dist/")
+            if name == "RESEARCH.md":
+                data = data.replace("](src/", "](https://github.com/jaredreser/Psychological-Microscopy/blob/v0.2.0/src/")
             add(package, name, data)
         for path in sorted((ROOT / "dist").rglob("*")):
             if path.is_file():

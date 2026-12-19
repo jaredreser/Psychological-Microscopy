@@ -63,7 +63,12 @@ export function replaceWords(r: Result, words: Word[], chapters: { t: number }[]
   }
   // Correcting a model error must never remove a person's own annotation.
   for (const old of r.events) {
-    if (!speechKinds.includes(old.kind) || matched.has(old) || !(old.note || old.reflection)) continue
+    if (
+      !speechKinds.includes(old.kind) ||
+      matched.has(old) ||
+      !(old.note || old.reflection || old.repair || old.returnAt != null || old.outcome)
+    )
+      continue
     keep.push({
       ...old,
       kind: 'My note',

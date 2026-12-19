@@ -9,6 +9,10 @@ export type Frame = {
   body?: Point[]
   eye?: number
   lip?: number
+  brow?: number
+  spread?: number
+  // Horizontal iris position and pose are retained only during the visual task.
+  iris?: { x: number; head: number; width: number; y: number }
   motion?: number
   speed?: number
   acceleration?: number
@@ -23,6 +27,9 @@ export type Mark = {
   dismiss?: boolean
   note?: string
   reflection?: string
+  repair?: 'Restart' | 'Clarification' | 'Emphasis' | 'No repair' | 'Uncertain'
+  outcome?: 'Same thought' | 'Changed direction' | 'Left unfinished'
+  returnAt?: number
 }
 export type Result = {
   duration: number
@@ -156,7 +163,12 @@ export function features(f: Frame, last: Frame | undefined, aspect: number) {
     const d = (i: number, j: number) => dist(x[i], x[j], aspect)
     if (d(33, 133) > 0.002 && d(362, 263) > 0.002)
       f.eye = (d(159, 145) / d(33, 133) + d(386, 374) / d(362, 263)) / 2
+    const width = d(33, 263)
     if (d(61, 291) > 0.002) f.lip = d(13, 14) / d(61, 291)
+    if (width > 0.01 && x[105] && x[334]) {
+      f.spread = d(61, 291) / width
+      f.brow = (d(105, 159) + d(334, 386)) / (2 * width)
+    }
   }
   if (last && f.t - last.t < 0.15 && f.t > last.t) {
     const dt = f.t - last.t
@@ -251,6 +263,12 @@ export function metrics(r: Result) {
   const gaps = marks.filter((m) => m.kind === 'Quiet gap'),
     repeats = marks.filter((m) => m.kind === 'Possible restart')
   const coverage = r.frames.filter((f) => f.eye != null).length / Math.max(1, r.frames.length)
+  const verified = marks.filter((x) => x.repair === 'Restart' || x.repair === 'Clarification')
+  const marked = verified.flatMap((x) =>
+    x.outcome === 'Same thought' && x.returnAt != null && x.returnAt >= x.t && x.returnAt <= r.duration
+      ? [1000 * (x.returnAt - x.t)]
+      : [],
+  )
   const minutes = r.duration / 60
   const usableMotion = r.frames.filter((f) => f.frozen).length <= r.frames.length * 0.5
   const voiced = r.pitch.filter((h) => h > 0),
@@ -275,6 +293,8 @@ export function metrics(r: Result) {
     'Wrist turns / min': wrists
       ? Math.round(marks.filter((m) => m.kind === 'Wrist reversal').length / minutes)
       : null,
+    'Repairs you confirmed': marks.some((x) => x.repair) ? verified.length : null,
+    'Marked return (ms)': marked.length ? Math.round(median(marked)) : null,
     'Wrist speed (height/s)': wrists ? Number(median(speeds).toFixed(3)) : null,
   }
 }

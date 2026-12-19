@@ -49,9 +49,11 @@ def media_ready(locator, expression):
 
 def main():
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+        # The camera ends 1.6 s before the audio. A recording under load
+        # can have a valid final answer after the last decoded video frame.
         file = Path(folder) / "synthetic.webm"
         subprocess.run([
-            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=0x494770:s=320x180:r=10",
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=0x494770:s=320x180:r=12:d=12.2",
             "-i", str(VOICE), "-t", "13.8", "-c:v", "libvpx", "-c:a", "libopus", str(file)
         ], check=True)
         browser = pw.chromium.launch(executable_path=BROWSER, args=[
@@ -63,6 +65,13 @@ def main():
         page = context.new_page()
         page.add_init_script("""
             window.captureTracks = []
+            window.previewAtStart=[]
+            const startRecorder=MediaRecorder.prototype.start
+            MediaRecorder.prototype.start = function(...args){
+              if(this.stream.getVideoTracks().length)
+                window.previewAtStart.push(document.querySelector('.capture-video video').readyState)
+              return startRecorder.apply(this,args)
+            }
             const media = navigator.mediaDevices
             if (media) {
               const get = media.getUserMedia.bind(media)
@@ -113,7 +122,7 @@ def main():
         media_ready(page.locator("audio"), "v=>v.currentTime > 2.8")
         btn("Pause").click()
         assert page.locator("audio").evaluate("a=>a.playbackRate") == .5
-        page.locator(".remember select").select_option("Emphasizing a point")
+        page.get_by_label("What do you remember?").select_option("Emphasizing a point")
         page.get_by_label("Annotation").fill("Private note")
         btn("Save note").click()
         btn("Dismiss").click()
@@ -167,6 +176,8 @@ def main():
             if suffix == ".json":
                 result = json.loads(data)
                 assert len(result["words"]) >= 20
+                assert result["duration"] > 13.6
+                assert any("audio continues" in x for x in result["warnings"])
                 assert result["measures"]["Face coverage (%)"] == 0
                 assert result["measures"]["Wrist turns / min"] is None
                 assert "context" not in result
@@ -235,7 +246,11 @@ def main():
         btn("Finish & analyze").click()
         page.locator(".workspace").wait_for(timeout=150000)
         assert page.evaluate("captureTracks.length===4 && captureTracks.every(t=>t.readyState==='ended')")
+        assert page.evaluate("previewAtStart.length===2 && previewAtStart.every(n=>n>=2)")
         assert page.locator(".chapters button").count() == 5
+        page.locator(".chapters button").last.click()
+        expect(page.locator(".review-cue")).to_contain_text("second answer")
+        page.locator(".chapters button").first.click()
         media_ready(page.locator("video"), "v=>v.seekable.length > 0")
         btn("Next frame").click()
         assert page.locator("video").evaluate("v=>v.currentTime") > 0

@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { Upload, Video, MessagesSquare, Play, LockKeyhole, Activity } from 'lucide-react'
+import { Upload, Video, MessagesSquare, Play, LockKeyhole, Activity, Shapes } from 'lucide-react'
+import { Exercises } from './exercise-capture'
+import type { ExerciseName } from './exercises'
 import { FaceArt } from './mesh'
 import type { Kind } from './session'
 const cards = [
@@ -19,15 +21,18 @@ const cards = [
 ] as const
 export function Home({
   start,
+  exercise,
   upload,
   busy,
   method,
 }: {
   method: () => void
+  exercise: (name: ExerciseName) => void
   start: (k: Kind) => void
   upload: (f: File) => void
   busy: boolean
 }) {
+  const [list, show] = useState(false)
   const [drag, setDrag] = useState(false)
   return (
     <div
@@ -56,10 +61,16 @@ export function Home({
             <span>frame by frame.</span>
           </h1>
           <p>Explore the pauses, false starts, and small movements that slip by at normal speed.</p>
-          <button className="primary" onClick={() => start('Sample')} disabled={busy}>
-            <Play fill="currentColor" size={16} />
-            {busy ? 'Loading sample…' : 'Explore sample session'}
-          </button>
+          <div className="row intro-actions">
+            <button className="primary" onClick={() => start('Sample')} disabled={busy}>
+              <Play fill="currentColor" size={16} />
+              {busy ? 'Loading sample…' : 'Explore sample session'}
+            </button>
+            <button className="exercise-cta" onClick={() => show(true)} disabled={busy}>
+              <Shapes size={17} />
+              Try an exercise
+            </button>
+          </div>
         </div>
         <div className="visual">
           <div className="grid-lines" />
@@ -93,6 +104,15 @@ export function Home({
           ))}
         </div>
       </section>
+      {list && (
+        <Exercises
+          choose={(name) => {
+            show(false)
+            exercise(name)
+          }}
+          close={() => show(false)}
+        />
+      )}
       <div className="home-note">
         New to the lab?{' '}
         <button className="link" onClick={method}>

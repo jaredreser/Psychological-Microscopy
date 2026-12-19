@@ -34,7 +34,10 @@ type Track = {
   wave?: boolean
   icon: typeof Eye
 }
-function trace(frames: Frame[], field: 'motion' | 'eye' | 'lip' | 'speed' | 'acceleration' | 'jerk') {
+function trace(
+  frames: Frame[],
+  field: 'motion' | 'eye' | 'lip' | 'spread' | 'brow' | 'speed' | 'acceleration' | 'jerk',
+) {
   return frames.map((f) => f[field] ?? NaN)
 }
 function Trace({ track, start, end }: { track: Track; start: number; end: number }) {
@@ -116,6 +119,8 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
         values: pitch.map((v) => v || NaN),
         x: (i) => i / 50,
       },
+      { name: 'Brow', icon: Eye, color: '#c8b1ff', values: trace(frames, 'brow'), x },
+      { name: 'Width', icon: MoveHorizontal, color: '#eea1ca', values: trace(frames, 'spread'), x },
       { name: 'Accel.', icon: Activity, color: '#a5dffe', values: trace(frames, 'acceleration'), x },
       { name: 'Jerk', icon: ChartSpline, color: '#b4b6ff', values: trace(frames, 'jerk'), x },
     ]
@@ -138,7 +143,8 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
   const visible = events.filter((m) => !m.dismiss && m.end >= start && m.t <= end)
   const labels = [0, 0.25, 0.5, 0.75, 1]
   const shown = expanded ? tracks : tracks.slice(0, 4)
-  const frame = frames[frameAt(frames, time)]
+  const closest = frames[frameAt(frames, time)]
+  const frame = closest && Math.abs(closest.t - time) <= 0.2 ? closest : undefined
   return (
     <section className="timeline pane">
       <div className="row spread">
@@ -176,11 +182,13 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
       </div>
       {chapters.length > 0 && (
         <div className="chapters row">
-          {chapters.map((c) => (
-            <button key={c.t} onClick={() => seek(c.t)}>
-              {prompts[c.key].title}
-            </button>
-          ))}
+          {chapters
+            .filter((c, i) => !i || chapters[i - 1].key !== c.key)
+            .map((c) => (
+              <button key={c.t} onClick={() => seek(c.t)}>
+                {prompts[c.key].title}
+              </button>
+            ))}
         </div>
       )}
       <div className="plot">
@@ -258,6 +266,8 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
               ['Audio', levels[Math.floor(time * 100)], ' RMS'],
               ['Eyes', frame.eye, ''],
               ['Mouth', frame.lip, ''],
+              ['Brow to lid', frame.brow, ''],
+              ['Mouth width', frame.spread, ''],
               ['Head', frame.motion, ' height/s'],
               ['Wrists', frame.speed, ' height/s'],
               ['Accel.', frame.acceleration, ' height/s²'],
@@ -278,6 +288,9 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
         </div>
       )}
       <small>
+        {expanded &&
+          tracks.some((x) => x.name === 'Width') &&
+          'The Eyes track shows eyelid opening. Brow and Width show brow-to-lid distance and mouth width relative to the span between outer eye corners. '}
         {tracks.length
           ? 'Drag across a track to seek. Each trace uses its own scale.'
           : 'No continuous signals available. Use the player to add observations.'}

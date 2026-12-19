@@ -22,6 +22,10 @@ import {
   ListFilter,
 } from 'lucide-react'
 import { fmt, clamp, dur, ordered, frameAt, type Mark, type Result } from './signals'
+import { repairTypes, outcomes, repairKinds } from './patterns'
+import { routines, type ReturnStudy, type Mode } from './exercises'
+import { targetAt } from './tracking'
+import { prompts } from './session'
 import { markColor, Timeline } from './timeline'
 import { Overlay } from './mesh'
 import { type Session } from './session'
@@ -45,8 +49,9 @@ type Props = {
   at: number
   onPosition: (t: number) => void
   target?: Mark
+  setReturn: (study: ReturnStudy) => void
 }
-export function Inspector({ session, update, speech, at, onPosition, target }: Props) {
+export function Inspector({ session, update, speech, at, onPosition, target, setReturn }: Props) {
   const r = session.result,
     synthetic = session.kind === 'Sample'
   const media = useRef<HTMLMediaElement | null>(null),
@@ -67,6 +72,15 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     [edit, setEdit] = useState(-1),
     [draft, type] = useState('')
   const [loop, repeat] = useState(false)
+  const [pass, setPass] = useState(0)
+  const sequence = useRef<{ mark: Mark; step: number } | null>(null)
+  function abortSequence() {
+    if (!sequence.current) return
+    sequence.current = null
+    setPass(0)
+    endAt.current = undefined
+    changeRate(1)
+  }
   const active = useRef<HTMLButtonElement>(null),
     currentTime = useRef(at)
   const events = r.events.filter((m) =>
@@ -88,6 +102,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     change(value)
   }
   const seek = (t: number) => {
+    abortSequence()
     endAt.current = undefined
     media.current?.pause()
     move(t)
@@ -97,30 +112,48 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     const fr = r.frames[idx]
     seek(fr.t + 0.00015)
   }
-  const play = async () => {
+  const play = async (selectedRate = rate) => {
     const el = media.current
     if (!el) return
     try {
       warn('')
       if (el.currentTime >= r.duration - 0.001) move(0)
-      el.playbackRate = rate
+      el.playbackRate = selectedRate
       await el.play()
     } catch (e) {
-      if ((e as Error).name !== 'AbortError')
+      if ((e as Error).name !== 'AbortError') {
+        abortSequence()
+        endAt.current = undefined
         warn('Could not play this format at that speed. Try 1× or a different video.')
+      }
     }
   }
   const playPause = () => {
+    abortSequence()
     if (playing) media.current?.pause()
     else {
       endAt.current = undefined
       void play()
     }
   }
-  const replay = (m: Mark) => {
+  const replay = (m: Mark, selectedRate = rate) => {
     endAt.current = Math.min(r.duration, m.end + 0.8)
     move(Math.max(0, m.t - 0.8))
-    void play()
+    void play(selectedRate)
+  }
+  function nextPass() {
+    const job = sequence.current
+    if (!job) return false
+    if (job.step === 3) {
+      abortSequence()
+      return false
+    }
+    const next = ++job.step
+    setPass(next)
+    const velocity = next === 2 ? 0.5 : 1
+    changeRate(velocity)
+    replay(job.mark, velocity)
+    return true
   }
   function select(m: Mark) {
     if (filter !== 'All events' && filter !== m.kind && filter !== 'Dismissed') filterBy('All events')
@@ -135,8 +168,8 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     const next = { ...m, ...p }
     if (p.dismiss === undefined) {
       pick(next)
-      write(next.note || '')
-      recall(next.reflection || '')
+      if (p.note != null) write(next.note || '')
+      if (p.reflection != null) recall(next.reflection || '')
     } else pick(undefined)
     update({ ...r, events: r.events.map((e) => (e === m ? next : e)) })
   }
@@ -160,6 +193,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
       )
         return
       if (e.key === ' ') {
+        abortSequence()
         e.preventDefault()
         if (el.paused) {
           endAt.current = undefined
@@ -187,7 +221,9 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     function updateTime() {
       const el = media.current!
       if (endAt.current !== undefined && el.currentTime >= endAt.current - 0.01) {
-        if (loop && picked) {
+        if (nextPass()) {
+          /* The next replay already started. */
+        } else if (loop && picked) {
           move(Math.max(0, picked.t - 0.8))
         } else {
           el.pause()
@@ -222,6 +258,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
       if (at > 0) move(at)
     },
     onEnded: () => {
+      if (endAt.current != null && nextPass()) return
       if (loop && picked && endAt.current != null) replay(picked)
       else {
         endAt.current = undefined
@@ -237,6 +274,12 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     },
   }
   const frame = r.frames[index]
+  const heldFrame = !synthetic && Math.abs(time - frame.t) > 0.2
+  const currentChapter = session.chapters.findLastIndex((c) => c.t <= time)
+  const chapter = session.chapters[currentChapter]
+  const study = session.study
+  const trialMode = chapter?.key.startsWith('resume-') ? (chapter.key.slice(7) as Mode) : null
+  const trial = study?.type === 'tracking' ? study.trials[currentChapter] : null
   const reflectionField = (
     <label className="remember">
       What do you remember?
@@ -258,10 +301,18 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
               style={{ aspectRatio: ratio, width: 'min(100%, ' + ratio * 420 + 'px)' }}
             >
               {synthetic ? <audio {...attrs} /> : <video {...attrs} playsInline />}
-              <Overlay frames={r.frames} index={index} show={show} synthetic={synthetic} />
+              {!heldFrame && (
+                <Overlay frames={r.frames} index={index} show={show} synthetic={synthetic} />
+              )}
             </div>
             <div className="tag">
-              {synthetic ? 'Synthetic sample' : !frame?.eye ? 'No face lock' : 'Tracking'}
+              {synthetic
+                ? 'Synthetic sample'
+                : heldFrame
+                  ? 'Gap in frames'
+                  : !frame?.eye
+                    ? 'No face lock'
+                    : 'Tracking'}
             </div>
             <span className="frame-number mono">F {String(index + 1).padStart(4, '0')}</span>
             {!playing && time === 0 && (
@@ -318,7 +369,10 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
               <select
                 value={rate}
                 aria-label="Playback speed"
-                onChange={(e) => changeRate(Number(e.target.value))}
+                onChange={(e) => {
+                  abortSequence()
+                  changeRate(Number(e.target.value))
+                }}
               >
                 {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => (
                   <option key={n} value={n}>
@@ -328,6 +382,49 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
               </select>
             </div>
           </div>
+          {chapter && (study || (chapter.key === 'detail' && session.followUp)) && (
+            <div className="review-cue">
+              <span>
+                {chapter.key === 'detail' && session.followUp
+                  ? session.followUp.title
+                  : prompts[chapter.key]?.title}{' '}
+                · {fmt(time - chapter.t, 1)}
+              </span>
+              {chapter.key === 'detail' && session.followUp && <small>{session.followUp.text}</small>}
+              {trial && (
+                <div className="target-replay" aria-label="Target shown on screen">
+                  <i style={{ left: 50 + 42 * targetAt(trial, time - chapter.t) + '%' }} />
+                </div>
+              )}
+              {study?.type === 'return' && trialMode && (
+                <div className="row">
+                  <small>
+                    Seek to the start of step 3 ·{' '}
+                    {routines[study.rounds.find((x) => x.mode === trialMode)!.index].steps[2]}
+                  </small>
+                  <button
+                    disabled={time >= r.duration}
+                    onClick={() => {
+                      media.current?.pause()
+                      setReturn({ ...study, returns: { ...study.returns, [trialMode]: time } })
+                    }}
+                  >
+                    Mark step 3 here
+                  </button>
+                  {study.returns[trialMode] != null && (
+                    <button
+                      className="link"
+                      onClick={() =>
+                        setReturn({ ...study, returns: { ...study.returns, [trialMode]: undefined } })
+                      }
+                    >
+                      Clear {fmt(study.returns[trialMode]!, 2)}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {error && <div className="notice error">{error}</div>}
           <div className="layer-bar row">
             {(
@@ -433,7 +530,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
               <div className="event-list">
                 {events.map((m, i) => (
                   <div
-                    key={i}
+                    key={m.kind + '-' + m.t + '-' + i}
                     className={
                       'event ' + (picked === m ? 'selected ' : '') + (m.dismiss ? 'dismissed' : '')
                     }
@@ -445,7 +542,9 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                     >
                       <span className="event-dot" style={{ background: markColor(m.kind) }} />
                       <time>{fmt(m.t, 2)}</time>
-                      <strong>{m.kind === 'My note' ? m.note || m.reflection : m.kind}</strong>
+                      <strong>
+                        {m.kind === 'My note' ? m.note || m.reflection || m.repair || m.kind : m.kind}
+                      </strong>
                       {(m.note || m.reflection) && m.kind !== 'My note' ? (
                         <NotebookPen size={15} />
                       ) : (
@@ -456,7 +555,12 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                       <div className="edit-event">
                         <p>{m.detail}</p>
                         <div className="row">
-                          <button onClick={() => replay(m)}>
+                          <button
+                            onClick={() => {
+                              abortSequence()
+                              replay(m, pass ? 1 : rate)
+                            }}
+                          >
                             <Play size={14} />
                             Replay
                           </button>
@@ -465,11 +569,19 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                             title="Loop replay"
                             aria-pressed={loop}
                             className={loop ? 'active' : ''}
-                            onClick={() => repeat(!loop)}
+                            onClick={() => {
+                              abortSequence()
+                              repeat(!loop)
+                            }}
                           >
                             <Repeat2 size={15} />
                           </button>
-                          <button onClick={() => patch(m, { dismiss: !m.dismiss })}>
+                          <button
+                            onClick={() => {
+                              abortSequence()
+                              patch(m, { dismiss: !m.dismiss })
+                            }}
+                          >
                             {m.dismiss ? (
                               <>
                                 <RotateCcw size={13} />
@@ -483,6 +595,32 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                             )}
                           </button>
                         </div>
+                        <button
+                          className="speed-compare"
+                          onClick={() => {
+                            if (pass) {
+                              media.current?.pause()
+                              abortSequence()
+                              return
+                            }
+                            repeat(false)
+                            sequence.current = { mark: m, step: 0 }
+                            nextPass()
+                          }}
+                        >
+                          {pass ? 'Stop comparison · ' + pass + ' / 3' : 'Compare 1× → 0.5× → 1×'}
+                        </button>
+                        {!m.dismiss &&
+                          (repairKinds.includes(m.kind) ||
+                            m.kind === 'My note' ||
+                            m.kind === 'Quiet gap') && (
+                            <RepairControls
+                              mark={m}
+                              time={time}
+                              end={session.chapters.find((c) => c.t > m.t)?.t ?? r.duration}
+                              patch={(p) => patch(m, p)}
+                            />
+                          )}
                         {reflectionField}
                         <label>
                           <textarea
@@ -621,5 +759,83 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
         </small>
       )}
     </>
+  )
+}
+
+function RepairControls({
+  mark,
+  time,
+  end,
+  patch,
+}: {
+  mark: Mark
+  time: number
+  end: number
+  patch: (p: Partial<Mark>) => void
+}) {
+  const editable = mark.repair === 'Restart' || mark.repair === 'Clarification'
+  return (
+    <details className="repair-controls">
+      <summary>
+        {editable ? mark.repair + ' · ' + (mark.outcome ?? 'Add outcome') : 'Review a possible repair'}
+      </summary>
+      <label className="remember">
+        What happened?
+        <select
+          value={mark.repair ?? ''}
+          onChange={(e) => {
+            const repair = e.target.value as Mark['repair']
+            patch({
+              repair: repair || undefined,
+              ...(repair === 'Restart' || repair === 'Clarification'
+                ? {}
+                : { outcome: undefined, returnAt: undefined }),
+            })
+          }}
+        >
+          <option value="">Unreviewed</option>
+          {repairTypes.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      {editable && (
+        <label className="remember">
+          How did it continue?
+          <select
+            value={mark.outcome ?? ''}
+            onChange={(e) => {
+              const outcome = e.target.value as Mark['outcome']
+              patch({
+                outcome: outcome || undefined,
+                returnAt: outcome === 'Same thought' ? mark.returnAt : undefined,
+              })
+            }}
+          >
+            <option value="">Choose an outcome</option>
+            {outcomes.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {editable && mark.outcome === 'Same thought' && (
+        <>
+          <small>Pause playback where you returned to the idea, within this task.</small>
+          <button disabled={time <= mark.t || time >= end} onClick={() => patch({ returnAt: time })}>
+            Mark return at {fmt(time, 2)}
+          </button>
+          {mark.returnAt != null && (
+            <div className="row">
+              <time>{Math.round((mark.returnAt - mark.t) * 1000)} ms from flag</time>
+              <button className="link" onClick={() => patch({ returnAt: undefined })}>
+                Clear return
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      <small>Changes apply in this session immediately.</small>
+    </details>
   )
 }

@@ -1,3 +1,4 @@
+import { irisSample } from './tracking'
 import { MP4, QTFF, WEBM, MATROSKA, BlobSource, Input, AudioBufferSink, CanvasSink } from 'mediabunny'
 import { FilesetResolver, FaceLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { grayscale, changed, inView } from './pixels'
@@ -23,6 +24,7 @@ export async function analyze(
   poseOn: boolean,
   signal: AbortSignal,
   progress: (label: string, p: number) => void,
+  visual = false,
 ): Promise<Result> {
   const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, WEBM, MATROSKA] })
   let face: FaceLandmarker | undefined, pose: PoseLandmarker | undefined
@@ -37,11 +39,22 @@ export async function analyze(
     if (!video || !(await video.canDecode()))
       throw Error('Unsupported video. Try a WebM or H.264 MP4 in current desktop Chrome.')
     const start = Math.max(0, await input.getFirstTimestamp())
-    const duration = (await video.computeDuration()) - start
-    if (!(duration > 0 && duration <= limit + 2))
+    const [videoEnd, audioEnd] = await Promise.all([
+      video.computeDuration(),
+      audioTrack?.computeDuration().catch(() => undefined),
+    ])
+    // A busy camera may stop delivering video frames before the microphone
+    // finishes. Keep the tail of the spoken answer and its prompt marker.
+    const end = audioEnd != null && Number.isFinite(audioEnd) ? Math.max(videoEnd, audioEnd) : videoEnd
+    const duration = end - start
+    if (!(videoEnd > start && duration > 0 && duration <= limit + 2))
       throw Error('Choose a short recording up to three minutes long.')
     const warnings: string[] = [],
       frames: Frame[] = []
+    if (end - videoEnd > 0.2)
+      warnings.push(
+        'The audio continues after the last video frame. Check the end of the recording by listening.',
+      )
     let audio: Float32Array | undefined
     if (audioTrack)
       try {
@@ -63,7 +76,7 @@ export async function analyze(
       } catch {
         warnings.push('Audio decoding failed. Try WebM with Opus audio.')
       }
-    else warnings.push('No audio track. Only visible movement is available.')
+    else if (!visual) warnings.push('No audio track. Only visible movement is available.')
     signal.throwIfAborted()
     const levels = audio ? levelsOf(audio) : []
     if (audio && q(levels, 0.95) < 0.002)
@@ -97,7 +110,7 @@ export async function analyze(
       )
     }
     const width = Math.min(
-      640,
+      visual ? 1024 : 640,
       video.displayWidth,
       Math.round((720 * video.displayWidth) / video.displayHeight),
     )
@@ -123,13 +136,17 @@ export async function analyze(
       const luma = grayscale(pixels.getImageData(0, 0, 192, 192).data)
       if (luma.reduce((sum, x) => sum + x, 0) / luma.length < 38) dark++
       f.frozen = !!(reference && last && !changed(reference, luma, 192))
-      if (f.frozen && last) {
+      if (visual && f.frozen && reference) f.frozen = luma.every((v, i) => v === reference![i])
+      if (f.frozen && last && !visual) {
         // Reuse coordinates, never infer a new movement on a near-duplicate image.
         f.face = last.face
         f.body = last.body
       } else {
         const landmarks = face?.detectForVideo(canvas, ms).faceLandmarks[0]
-        if (landmarks) f.face = landmarks.slice(0, 468).map(pt)
+        if (landmarks) {
+          f.face = landmarks.slice(0, 468).map(pt)
+          if (visual) f.iris = irisSample(landmarks.map(pt), canvas.width, canvas.height)
+        }
         const body = pose?.detectForVideo(canvas, ms).landmarks[0]
         if (body) {
           f.body = []

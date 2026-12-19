@@ -21,6 +21,7 @@ import {
   type Session,
 } from './session'
 import { Home } from './home'
+import type { ExerciseName } from './exercises'
 import { example } from './mesh'
 import { Capture, type Take } from './capture'
 import { Workspace } from './workspace'
@@ -37,7 +38,11 @@ function App() {
   const [prefs, setPrefs] = useState(initial)
   const [options, setOptions] = useState(false),
     [leaving, confirmExit] = useState(false)
-  const [capture, prepare] = useState<{ kind: Take['kind']; file?: File }>()
+  const [capture, prepare] = useState<{
+    kind: Take['kind']
+    file?: File
+    initialProtocol?: ExerciseName
+  }>()
   const [history, store] = useState(readHistory)
   const [session, review] = useState<Session>(),
     [auto, setAuto] = useState(false)
@@ -112,7 +117,7 @@ function App() {
     controller.current = null
     showTask(undefined)
   }
-  async function submit({ file, kind, prefs: conf, chapters, protocol }: Take) {
+  async function submit({ file, kind, prefs: conf, chapters, protocol, study, followUp }: Take) {
     prepare(undefined)
     const job = (controller.current = new AbortController())
     function progress(label: string, p: number) {
@@ -128,7 +133,7 @@ function App() {
       job.signal.throwIfAborted()
       const blob = kind !== 'Upload' ? await seekable(file) : file
       job.signal.throwIfAborted()
-      const result = await analyze(blob, conf.pose, job.signal, progress)
+      const result = await analyze(blob, conf.pose, job.signal, progress, study?.type === 'tracking')
       job.signal.throwIfAborted()
       const date = new Date().toISOString()
       const name = protocol || (kind === 'Upload' ? 'Uploaded video' : 'Webcam recording')
@@ -141,6 +146,10 @@ function App() {
         src: URL.createObjectURL(blob),
         result,
         context: conf.context,
+        study,
+        followUp: chapters.some((c) => c.key === 'detail' && c.t < result.duration)
+          ? followUp
+          : undefined,
         chapters: chapters.filter((c) => c.t < result.duration),
         protocol,
       })
@@ -224,6 +233,7 @@ function App() {
           ) : (
             <Home
               start={start}
+              exercise={(initialProtocol) => prepare({ kind: 'Interview', initialProtocol })}
               method={() => go('Method')}
               upload={(file) => prepare({ kind: 'Upload', file })}
               busy={busy}

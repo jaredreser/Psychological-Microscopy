@@ -1,0 +1,40 @@
+# Research and measurement notes
+
+[Psychological Microscopy](https://iteratedinsights.com/2026/01/05/psychological-super-resolution-what-ai-could-infer-from-minutes-of-interaction/) proposes an honest mirror and a social mirror. The first lets you check what you did and how that compares with earlier attempts. The second asks a listener how it came across. This prototype keeps a recording, a model estimate, a participant’s recollection, a known answer and a listener’s impression separate.
+
+## What changed the design
+
+| Finding | How the app uses it |
+| --- | --- |
+| [Vrij, Hartwig and Granhag, 2019](https://doi.org/10.1146/annurev-psych-010418-103135) review the weakness of nonverbal cues to deception. [Goupil and colleagues, 2021](https://doi.org/10.1038/s41467-020-20649-4) show that how a voice sounds can influence judgments of certainty and honesty. | Ask how confident the speaker felt and how confident they sounded. Compare recall with a known scene. A memory error, blink or pause cannot establish intent to mislead. |
+| [Caruso, Burns and Converse, 2016](https://doi.org/10.1073/pnas.1603865113) found that slow motion can raise perceived intentionality. | Review normal speed, half speed, then normal speed. The listener hears normal speed. This cannot eliminate all observer bias. |
+| [Altmann, Trafton and Hambrick, 2014](https://doi.org/10.1037/a0030986) found that brief interruptions can disrupt the order of actions. | Compare an uninterrupted transition with a short interruption with or without reminder words. The routines, timing and star task are original exercises. Practice, content and how closely you followed the instructions can all affect the comparison. |
+| [Diachek and Brown-Schmidt, 2024](https://doi.org/10.3758/s13423-023-02440-w) found that some disfluencies predicted better conversational recall. | Distinguish corrections from emphasis and ask which ideas a listener remembered. A count of hesitations alone tells you little about communication quality. |
+| [Van der Cruyssen and colleagues, 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11289066/) discuss the limits of webcam eye tracking. | Calibrate and check broad screen regions in a specific task. Withhold results on failed checks. An ordinary video lacks known fixation targets. |
+| [Breuer and colleagues, 2024](https://doi.org/10.1016/j.neubiorev.2024.105840) found group differences in antisaccade tasks across multiple psychiatric populations, including schizophrenia. [Yankowitz and colleagues, 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC13248665/) studied social gaze in a defined conversational setting in autism. | A late, coarse estimate cannot reveal the first eye movement, social understanding or a diagnosis. Looking at a dot and looking at a person are different tasks. These group findings do not classify a user. |
+| The [FDA decision summary for EyeBOX](https://www.accessdata.fda.gov/cdrh_docs/reviews/DEN170091.pdf) describes a specialized binocular device used with a standard neurological assessment in a defined setting. | A consumer webcam cannot reproduce that setup. There is no brain injury score or clearance to resume activity. Seek professional care promptly for a suspected concussion and emergency help for [danger signs](https://www.cdc.gov/traumatic-brain-injury/signs-symptoms/index.html). |
+
+## How to interpret one take
+
+**Timing.** Times are relative to the recording or the start of a prompt. The recorder and display use browser clocks. Camera, microphone, display and encoding delays are unknown. Milliseconds are a convenient unit and imply no claim of millisecond accuracy. The onset measures in [insights.ts](src/insights.ts) answer different questions.
+
+- First sound needs five consecutive 10 ms audio levels above 9% of the recording’s 95th percentile. A click can qualify.
+- Voicing needs three successive periodic estimates from 40 ms windows spaced 20 ms apart. A sustained tone can qualify.
+- First word uses the first timed English transcript token after skipping common fillers. Whisper can miss a restart, guess punctuation or merge words. Correct the transcript when you can.
+- The next word after a repair is measured from the end of the flag. A participant’s return to the same idea is measured from the start of the flag. A step-three mark is measured from the continuation signal. These intervals are distinct.
+
+**Pauses.** An interior quiet gap lasts at least 320 ms. [Pause review](src/patterns.ts) gives priority to a prompt transition, a gap inside an estimated word or nearby evidence of repair before using punctuation. A mid-phrase label depends on the transcript. Leading and trailing quiet are excluded. Silence during an instruction can affect whole-session measures.
+
+**Timing controls.** Within a task, a speech event can group with a movement within 450 ms. A grouped event is used once. The blink comparison uses only blink candidates as movements. It rotates all blinks together, keeps speech fixed and skips offsets that would cut a blink at the edge. The app tries up to 1,499 alternative offsets. A comparison needs at least six seconds, two blinks, two speech events, enough usable face and audio data and 30 accepted offsets. Neighboring offsets are dependent. The displayed fraction is descriptive. It cannot show a causal relationship or the probability that the person was in any state.
+
+**Face and voice.** Lip opening uses the inner lip gap divided by mouth width. Brow-to-lid distance and mouth width use the distance between outer eye corners. A range is the difference between the 90th and 10th percentiles. The app pairs lip opening with log-scaled nearby audio levels, then compares Pearson correlation with the median correlation after 39 circular shifts of the audio samples. This requires at least three seconds, 70% usable face frames, 40 paired samples, varying lip opening and usable sound. Face angle, camera position, dropped frames, other speakers and recording delay can change the result.
+
+**Visual tracking.** [Tracking code](src/tracking.ts) projects each iris center onto the axis of its own eye. It checks eye size, apparent head movement, eyelid opening, frame rate, sample coverage, repeatability and separation. Six targets set the scale. Three separate targets must all match before direction estimates appear. Changing the window size or hiding the tab invalidates the run. For the eight direction trials, the target starts at center for 850 ms. The estimate uses samples from 1.45 seconds into each trial until 50 ms before the end. The moving-target trace uses twenty 400 ms windows. Missing or ambiguous samples stay blank. The exercise cannot measure rapid eye movement latency, clinical pursuit gain or social eye contact.
+
+**Repeat sessions.** Keep the browser profile, site address, person, prompt, lighting, microphone and camera position consistent. The main report uses up to ten earlier matching summaries. A prompt-specific median needs at least three usable earlier values of the same type. The narrative uses a fixed prompt for each protocol. Sleep, stress and energy are self-reported and require explicit saving. Comparing these groups does not control for time of day, practice, medication, fatigue or recording quality.
+
+## Validation status
+
+The thresholds above are engineering choices for review. No listed study validates this application. Automated tests check timing and state transitions using generated inputs, including pauses, synthetic speech, simulated cameras, missing frames and both camera orientations. They cannot establish accuracy on people.
+
+Before making accuracy claims, compare timestamped events with independent human annotations on consenting recordings. Report misses, false detections, timing error and the percentage withheld by task and recording condition. Check repeatability across days, camera positions, lighting, eyewear, speech patterns and devices. Validate any eye-position estimates against a synchronized reference tracker on separate recordings. Keep recordings from each person together when splitting development and evaluation data.

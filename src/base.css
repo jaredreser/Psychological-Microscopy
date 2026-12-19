@@ -547,6 +547,31 @@ footer .flex {
   margin-bottom: 18px;
   line-height: 1.77;
 }
+.method-sources {
+  margin-bottom: 18px;
+}
+.method-sources details {
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+.method-sources summary {
+  line-height: 1.5;
+}
+.method-sources p {
+  margin: 14px 0 8px;
+  font-size: 15px;
+}
+.method-sources a {
+  color: var(--pale);
+  display: block;
+  font-size: 14px;
+  line-height: 1.55;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.method-sources a:hover {
+  color: var(--mint);
+}
 .reading .notice {
   margin-top: 22px;
 }

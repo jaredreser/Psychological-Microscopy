@@ -1,7 +1,62 @@
+import type { Mode } from './exercises.ts'
 import { median, metrics, fmt, type Mark, type Result, type Word, q } from './signals.ts'
-import { prompts, type Session, type Summary, type Context, type Chapter } from './session.ts'
-export function summary(s: Session): Summary {
+import {
+  prompts,
+  type Session,
+  type Summary,
+  type Context,
+  type Chapter,
+  type TaskMeasures,
+  type SessionTags,
+} from './session.ts'
+export const tagValues = {
+  sleep: ['Less than usual', 'About usual', 'More than usual'],
+  energy: ['Low', 'Typical', 'High'],
+  stress: ['Low', 'Typical', 'High'],
+}
+export const tagNames = ['sleep', 'energy', 'stress'] as const
+export function selectedTags(context: Context) {
+  const tags: SessionTags = {}
+  for (const key of tagNames) if (tagValues[key].includes(context[key])) tags[key] = context[key]
+  return tags
+}
+export function taskMeasures(s: Session): TaskMeasures[] {
+  if (!s.chapters?.length || s.study?.type === 'tracking') return []
+  return segments(s.result, s.chapters).flatMap((p) => {
+    if (['prepare', 'count', 'scene', 'detail', 'reconsider'].includes(p.key) || p.end - p.t < 1)
+      return []
+    const gaps = s.result.events.filter(
+      (m) => m.kind === 'Quiet gap' && !m.dismiss && m.t >= p.t && m.end <= p.end,
+    )
+    const ret =
+      s.study?.type === 'return' && p.key.startsWith('resume-')
+        ? s.study.returns[p.key.slice(7) as Mode]
+        : undefined
+    const frames = s.result.frames.filter((f) => f.t >= p.t && f.t < p.end)
+    return [
+      {
+        key: p.key,
+        duration: Math.round(10 * (p.end - p.t)) / 10,
+        pace: p.words.length >= 5 ? p.pace : null,
+        quiet: p.quiet,
+        gap: gaps.length ? Math.round(1000 * median(gaps.map((m) => m.end - m.t))) : null,
+        voiced: p.voiced,
+        firstWord: p.firstWord,
+        restarts: p.words.length ? p.restarts : null,
+        marked: ret != null && ret >= p.t && ret < p.end ? Math.round((ret - p.t) * 1000) : null,
+        coverage: frames.length
+          ? Math.round((100 * frames.filter((f) => f.eye != null && !f.frozen).length) / frames.length)
+          : null,
+      },
+    ]
+  })
+}
+export function summary(s: Session, saveTags = false): Summary {
+  const tags = saveTags ? selectedTags(s.context) : {}
+  const tasks = taskMeasures(s)
   return {
+    ...(Object.keys(tags).length ? { tags } : {}),
+    ...(tasks.length ? { tasks } : {}),
     id: s.id,
     kind: s.kind,
     protocol: s.protocol,
@@ -12,8 +67,8 @@ export function summary(s: Session): Summary {
   }
 }
 type Key = keyof Summary['measures']
-export function compare(item: Summary, history: Summary[]) {
-  const matches = history
+export function earlier(item: Summary, history: Summary[]) {
+  return history
     .filter(
       (h) =>
         h.id !== item.id &&
@@ -23,7 +78,9 @@ export function compare(item: Summary, history: Summary[]) {
         h.date < item.date,
     )
     .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 10)
+}
+export function compare(item: Summary, history: Summary[]) {
+  const matches = earlier(item, history).slice(0, 10)
   const rows = (Object.keys(item.measures) as Key[]).map((key) => {
     const data = matches
       .map((h) => h.measures[key])
@@ -36,28 +93,70 @@ export function compare(item: Summary, history: Summary[]) {
   })
   return { n: matches.length, rows, series: [...matches].reverse().concat(item) }
 }
+const speechKinds = [
+  'Possible restart',
+  'Possible filler',
+  'Rephrasing cue',
+  'Break inside word timing',
+  'Quiet gap',
+  'Short sound',
+]
+export const isSpeechEvent = (m: Mark) => speechKinds.includes(m.kind)
+export const groupingRadius = 0.45
+
+// Precompute the fixed speech neighborhoods once. Playback and circular shifts
+// share this rule. Only materialize the groups when a caller needs their members.
+export function grouping(speech: Mark[]) {
+  const anchors = [...speech].sort((a, b) => a.t - b.t)
+  const areas = anchors.map((e) => {
+    const near: number[] = []
+    const left = e.t - groupingRadius,
+      right = e.end + groupingRadius
+    for (let i = 0; i < anchors.length && anchors[i].t <= right; i++) {
+      const m = anchors[i]
+      if (m.kind !== e.kind && m.end >= left) near.push(i)
+    }
+    return { left, right, near }
+  })
+  return function group(motion: Mark[], collect?: (group: Mark[]) => void) {
+    const movements = [...motion].sort((a, b) => a.t - b.t)
+    const used = new Uint8Array(anchors.length),
+      taken = new Uint8Array(movements.length)
+    let first = 0,
+      total = 0
+    for (let i = 0; i < anchors.length; i++) {
+      if (used[i]) continue
+      const { left, right, near } = areas[i]
+      while (first < movements.length && (taken[first] || movements[first].end < left)) first++
+      let paired = false
+      const members = collect ? [anchors[i]] : undefined
+      for (let k = first; k < movements.length && movements[k].t <= right; k++) {
+        if (taken[k] || movements[k].end < left) continue
+        taken[k] = 1
+        paired = true
+        members?.push(movements[k])
+      }
+      if (!paired) continue
+      total++
+      used[i] = 1
+      for (const j of near) {
+        if (used[j]) continue
+        used[j] = 1
+        members?.push(anchors[j])
+      }
+      if (members && collect) collect(members.sort((a, b) => a.t - b.t))
+    }
+    return total
+  }
+}
+
 export function episodes(events: Mark[]) {
   const list = events.filter((m) => !m.dismiss && m.kind !== 'My note')
-  const anchors = [
-    'Possible restart',
-    'Possible filler',
-    'Rephrasing cue',
-    'Break inside word timing',
-    'Quiet gap',
-    'Short sound',
-  ]
   const groups: Mark[][] = []
-  const seen = new Set<Mark>()
-  for (const e of list) {
-    if (!anchors.includes(e.kind) || seen.has(e)) continue
-    const around = list.filter(
-      (m) => m.t <= e.end + 0.45 && m.end >= e.t - 0.45 && m.kind !== e.kind && !seen.has(m),
-    )
-    if (!around.some((m) => !anchors.includes(m.kind))) continue
-    const group = [e, ...around].sort((a, b) => a.t - b.t)
-    group.forEach((m) => seen.add(m))
-    groups.push(group)
-  }
+  grouping(list.filter(isSpeechEvent))(
+    list.filter((m) => !isSpeechEvent(m)),
+    (members) => groups.push(members),
+  )
   return groups.sort((a, b) => b.length - a.length || a[0].t - b[0].t)
 }
 
@@ -78,22 +177,35 @@ export function segments(r: Result, chapters: Chapter[]) {
     let delay: number | null = null
     const samples = r.levels.slice(Math.ceil(t * 100), Math.floor(end * 100))
     if (noise >= 0.002) {
-      for (let j = 0; j < samples.length - 5; j++) {
+      for (let j = 0; j <= samples.length - 5; j++) {
         if (samples.slice(j, j + 5).every((x) => x > noise * 0.09)) {
-          delay = j * 10
+          delay = Math.round((Math.ceil(t * 100) + j - t * 100) * 10)
           break
         }
       }
     }
+    // A periodic sound and a transcript token are separate pieces of evidence.
+    // Neither a click nor reading time should be described as thinking time.
+    const first = Math.ceil(t * 50)
+    let voiced: number | null = null
+    for (let j = first; j + 3 <= Math.min(Math.floor(end * 50), r.pitch.length); j++) {
+      if (r.pitch[j] > 0 && r.pitch[j + 1] > 0 && r.pitch[j + 2] > 0) {
+        voiced = Math.round(1000 * (j / 50 - t))
+        break
+      }
+    }
+    const word = words.find((w) => /[a-z0-9]/i.test(w.text) && !/^(uh+|um+|erm+|hmm+)\W*$/i.test(w.text))
     return {
+      voiced,
+      firstWord: word ? Math.round((word.t - t) * 1000) : null,
       key,
       label: prompts[key]?.title || key,
       t,
       end,
       words,
-      pace: r.words.length && end - t >= 4 ? Math.round((words.length * 60) / (end - t)) : null,
+      pace: words.length && end - t >= 4 ? Math.round((words.length * 60) / (end - t)) : null,
       quiet: noise >= 0.002 && end > t ? Math.round((100 * gapTime) / (end - t)) : null,
-      restarts: r.words.length ? flags.filter((e) => e.kind === 'Possible restart').length : null,
+      restarts: words.length ? flags.filter((e) => e.kind === 'Possible restart').length : null,
       delay,
     }
   })
@@ -354,4 +466,123 @@ export function contextAdvice(c: Context) {
         '. Repeat the same prompt on a more typical day, holding lighting and setup constant. This can help you check for a pattern without assigning a cause.',
     )
   return advice
+}
+
+export const taskFields = {
+  pace: 'Words / min',
+  quiet: 'Quiet time (%)',
+  gap: 'Median gap (ms)',
+  restarts: 'Restarts',
+  voiced: 'Voicing (ms)',
+  firstWord: 'First word (ms)',
+  marked: 'Marked step 3 (ms)',
+  duration: 'Length (s)',
+  coverage: 'Usable face (%)',
+}
+export type TaskField = keyof typeof taskFields
+export function taskHistory(item: Summary, history: Summary[], field: TaskField) {
+  const matches = earlier(item, history)
+  return (item.tasks || []).map((task) => {
+    const prior = matches
+      .flatMap((h) => {
+        const value = h.tasks?.find((t) => t.key === task.key)?.[field]
+        return value != null && Number.isFinite(value) ? [value] : []
+      })
+      .slice(0, 10)
+    const base = prior.length >= 3 ? median(prior) : null
+    const now = task[field]
+    return {
+      key: task.key,
+      now,
+      base,
+      n: prior.length,
+      diff: base == null || now == null ? null : Number((now - base).toFixed(2)),
+    }
+  })
+}
+export function contextHistory(
+  item: Summary,
+  history: Summary[],
+  tag: keyof SessionTags,
+  field: Key,
+  task?: { key: string; field: TaskField },
+) {
+  const prior = earlier(item, history).filter((h) => h.tags?.[tag])
+  return tagValues[tag].map((label) => {
+    const records = prior.filter((h) => h.tags?.[tag] === label)
+    const values = records
+      .flatMap((h) => {
+        const v = task ? h.tasks?.find((t) => t.key === task.key)?.[task.field] : h.measures[field]
+        return v != null && Number.isFinite(v) ? [v] : []
+      })
+      .slice(0, 10)
+    return {
+      label,
+      n: values.length,
+      mid: values.length >= 3 ? Number(median(values).toFixed(4)) : null,
+    }
+  })
+}
+
+// Each protocol has a fixed comparison. Never pick the largest change from
+// several measurements or treat the difference as a score.
+export function promptComparison(s: Session, history: Summary[]): Observation | null {
+  if (s.kind !== 'Interview' || !s.protocol || s.study?.type === 'tracking') return null
+  const key =
+    s.study?.type === 'return'
+      ? 'resume-memory'
+      : s.study?.type === 'write'
+        ? 'retell'
+        : s.study?.type === 'recall'
+          ? 'describe'
+          : s.chapters.some((c) => c.key === 'reading')
+            ? 'reading'
+            : 'teaching'
+  const chapter = s.chapters.find((c) => c.key === key)
+  if (!chapter) return null
+  const now = summary(s)
+  const task = now.tasks?.find((t) => t.key === key)
+  if (!task) return null
+  const measuredReturn = key === 'resume-memory'
+  const field = measuredReturn ? 'marked' : 'quiet'
+  const value = task[field]
+  const valid = (t: TaskMeasures) =>
+    measuredReturn ? t.marked != null : t.duration >= 6 && t.quiet != null
+  if (value == null || !valid(task)) return null
+  const prior = earlier(now, history)
+    .flatMap((h) => {
+      const part = h.tasks?.find((t) => t.key === key)
+      if (!part || !valid(part)) return []
+      const x = part[field]
+      return x != null && Number.isFinite(x) ? [x] : []
+    })
+    .slice(0, 10)
+  if (prior.length < 3) return null
+  const unit = measuredReturn ? ' ms' : '%'
+  const observed = measuredReturn
+    ? 'You marked the start of step three at ' + value + ' ms after the signal'
+    : 'Interior quiet gaps occupied ' + value + '% of this answer'
+  return {
+    title: 'Your recent range · ' + prompts[key].title,
+    at: chapter.t,
+    body:
+      observed +
+      '. In ' +
+      prior.length +
+      ' earlier takes of this prompt type, the median was ' +
+      median(prior) +
+      unit +
+      ' and the range was ' +
+      Math.min(...prior) +
+      '–' +
+      Math.max(...prior) +
+      unit +
+      '. ' +
+      (measuredReturn
+        ? 'The routines and the way you marked the return can differ.'
+        : 'Only answers lasting at least six seconds with usable sound are included.'),
+    tryThis: measuredReturn
+      ? 'Check your mark at normal speed. Try another round on a different day with the same setup.'
+      : 'Listen at normal speed. Repeat the task at a similar pace, then compare where you paused. Keep the microphone and setting similar.',
+  }
 }

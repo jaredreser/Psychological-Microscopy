@@ -1,7 +1,9 @@
+import { studyPrompts, studyProtocols, type Study } from './exercises.ts'
 import type { metrics, Result } from './signals'
 export type Kind = 'Upload' | 'Recording' | 'Interview' | 'Sample'
 export type Prompt = { title: string; text: string; tip: string }
 export const prompts: Record<string, Prompt> = {
+  ...studyPrompts,
   reading: {
     title: 'Read aloud',
     text: '“At the edge of town, a narrow path leads to the water. In the morning, the river is almost still. By noon, little waves cover its surface and the trees along the bank seem to dance.”',
@@ -52,6 +54,7 @@ export const protocols = {
   'Everyday speech': ['reading', 'story', 'compress', 'movement'],
   'Word finding': ['reading', 'fluency', 'teaching', 'compress'],
   'Movement and timing': ['teaching', 'movement', 'perspective', 'compress'],
+  ...studyProtocols,
 }
 export type Protocol = keyof typeof protocols
 export type Chapter = { t: number; key: string }
@@ -69,11 +72,28 @@ export type Session = {
   kind: Kind
   protocol?: Protocol
   chapters: Chapter[]
+  study?: Study
+  followUp?: Prompt
   src: string
   result: Result
   context: Context
 }
+export type SessionTags = Partial<Pick<Context, 'sleep' | 'stress' | 'energy'>>
+export type TaskMeasures = {
+  key: string
+  duration: number
+  pace: number | null
+  quiet: number | null
+  gap: number | null
+  voiced: number | null
+  firstWord: number | null
+  restarts: number | null
+  marked: number | null
+  coverage: number | null
+}
 export type Summary = {
+  tags?: SessionTags
+  tasks?: TaskMeasures[]
   id: string
   date: string
   name: string
