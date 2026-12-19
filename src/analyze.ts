@@ -27,6 +27,9 @@ export async function analyze(
   const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, WEBM, MATROSKA] })
   let face: FaceLandmarker | undefined, pose: PoseLandmarker | undefined
   try {
+    if (!(await input.canRead()))
+      throw Error('This file could not be read. Try a complete MP4, WebM or MOV video.')
+    signal.throwIfAborted()
     const [video, audioTrack] = await Promise.all([
       input.getPrimaryVideoTrack(),
       input.getPrimaryAudioTrack(),

@@ -145,7 +145,7 @@ def main():
             {"name":"broken.mp4","mimeType":"video/mp4","buffer":b"invalid video"})
         page.locator(".consent input").check()
         btn("Analyze video").click()
-        expect(page.locator("dialog [role=alert]")).to_be_visible()
+        expect(page.locator("dialog [role=alert]")).to_contain_text("This file could not be read")
         btn("Back").click()
         assert not read()
         text("Upload video").click()
