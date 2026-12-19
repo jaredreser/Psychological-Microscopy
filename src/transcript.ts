@@ -43,15 +43,33 @@ export function wordBreaks(words: Word[], levels: number[]): Mark[] {
   }
   return out
 }
-const speechKinds = ['Possible restart', 'Possible filler', 'Break inside word timing']
-export function replaceWords(r: Result, words: Word[]): Result {
+const speechKinds = ['Possible restart', 'Possible filler', 'Break inside word timing', 'Rephrasing cue']
+export function replaceWords(r: Result, words: Word[], chapters: { t: number }[] = []): Result {
   const keep = r.events.filter((e) => !speechKinds.includes(e.kind))
-  const tags = [...repairs(words), ...wordBreaks(words, r.levels)]
+  const starts = [0, ...chapters.map((c) => c.t).filter((t) => t > 0)]
+  const groups = starts.flatMap((t, i) =>
+    repairs(words.filter((w) => w.t >= t && w.t < (starts[i + 1] ?? Infinity))),
+  )
+  const tags = [...groups, ...wordBreaks(words, r.levels)]
+  const matched = new Set<Mark>()
   for (const m of tags) {
     const old = r.events.find(
       (o) => o.kind === m.kind && o.t === m.t && o.end === m.end && o.detail === m.detail,
     )
-    if (old) Object.assign(m, old)
+    if (old) {
+      Object.assign(m, old)
+      matched.add(old)
+    }
+  }
+  // Correcting a model error must never remove a person's own annotation.
+  for (const old of r.events) {
+    if (!speechKinds.includes(old.kind) || matched.has(old) || !(old.note || old.reflection)) continue
+    keep.push({
+      ...old,
+      kind: 'My note',
+      detail:
+        'You annotated this moment before correcting the transcript. The original flag has been removed.',
+    })
   }
   return { ...r, events: ordered([...keep, ...tags]), words }
 }

@@ -1,15 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import {
-  X,
-  Info,
-  ArrowUpRight,
-  ShieldCheck,
-  BookOpen,
-  ScanFace,
-  AudioLines,
-  Activity,
-  History,
-} from 'lucide-react'
+import { X, Info, ShieldCheck, BookOpen, ScanFace, AudioLines, Activity, History } from 'lucide-react'
 import type { Context, Preferences } from './session'
 export const article =
   'https://iteratedinsights.com/2026/01/05/psychological-super-resolution-what-ai-could-infer-from-minutes-of-interaction/'
@@ -26,10 +16,25 @@ export function Modal({
   wide?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const requestClose = useRef(close)
+  requestClose.current = close
   useEffect(() => {
     const d = ref.current!
     d.showModal()
-    return () => d.close()
+    // Successive browser close requests can become non-cancelable. Keep a
+    // repeated Escape from closing a live recorder behind the user's back.
+    function handleKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || e.isComposing || !d.open) return
+      const dialogs = document.querySelectorAll('dialog[open]')
+      if (dialogs[dialogs.length - 1] !== d) return
+      e.preventDefault()
+      if (!e.repeat) requestClose.current()
+    }
+    document.addEventListener('keydown', handleKey, true)
+    return () => {
+      document.removeEventListener('keydown', handleKey, true)
+      d.close()
+    }
   }, [])
   return (
     <dialog
@@ -136,9 +141,17 @@ export function ContextFields({ context, update }: { context: Context; update: (
         </label>
       ))}
       <small>
-        Only used in this review. Age is self-reported. Context is excluded from saved summaries and
-        downloads.
+        Age is self-reported. Context is excluded from summaries and data exports. Printed reports may
+        include your context.
       </small>
+      {context.focus === 'Recent changes after an injury' && (
+        <div className="notice warning">
+          <Info />
+          If you suspect a concussion, contact a healthcare professional promptly. Seek emergency care
+          now for worsening headache, repeated vomiting, new weakness, slurred speech, confusion, or
+          difficulty staying awake. Do not wait for analysis.
+        </div>
+      )}
     </div>
   )
 }
@@ -163,7 +176,9 @@ export function Method() {
         MediaPipe estimates facial landmarks and, optionally, body landmarks on each decoded frame. The
         app compares the distance between eyelids with eye width and checks how mouth opening changes
         during quiet audio. A narrowing of the eyes is a blink candidate. A sideways change in wrist
-        direction is a reversal. Both can have ordinary explanations.
+        direction is a reversal. Both can have ordinary explanations. Wrist speed, acceleration and jerk
+        come from fitting a curve to each visible wrist’s positions over 400 ms. Jerk is the rate of
+        change of acceleration. Camera movement and tracking jitter can create large spikes.
       </p>
       <h2>
         <AudioLines /> Sound and language
@@ -172,7 +187,10 @@ export function Method() {
         Each 10 ms audio window contributes a loudness measurement. A quiet gap is at least 320 ms of low
         energy between sounds. Background noise, breathing, and microphone gain can change the result.
         The optional English transcript uses local Whisper and checks for repeated sequences of one to
-        four words. It can omit false starts or invent repetitions. Listen before accepting a flag.
+        four words, including a repeat separated by a short filler. It can omit false starts or invent
+        repetitions. Listen before accepting a flag. In a guided interview, the local speech model can
+        transcribe up to 20 seconds of your second answer. A simple rule picks a word or repeated phrase
+        for an optional follow-up.
       </p>
       <h2>
         <Activity /> Continuity and repair
@@ -189,7 +207,7 @@ export function Method() {
         Repeat a guided protocol on separate days. Use similar lighting, distance, sound, and pacing.
         After three saved summaries of the same type and protocol, the report compares your measurements
         with the median of your recent sessions. Results can vary with task, equipment, sleep, and the
-        recording setting.
+        recording setting. Use the same browser profile and site address for each comparison.
       </p>
       <h2>
         <ShieldCheck /> Privacy and care
@@ -207,7 +225,7 @@ export function Method() {
       </p>
       <a className="button" target="_blank" rel="noreferrer" href={article}>
         <BookOpen />
-        Read the original essay <ArrowUpRight />
+        Read the original essay
       </a>
     </section>
   )

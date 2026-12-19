@@ -22,6 +22,7 @@ export type Mark = {
   detail: string
   dismiss?: boolean
   note?: string
+  reflection?: string
 }
 export type Result = {
   duration: number
@@ -76,41 +77,77 @@ export function quiet(levels: number[]): Mark[] {
   }
   return out
 }
+const filler = /^(uh+|um+|erm+|hmm+)$/
+const cuePhrases = [
+  'let me rephrase',
+  'what i meant',
+  'or rather',
+  'i meant',
+  'let me start again',
+  'let me try again',
+  'i mean',
+]
 export function repairs(words: Word[]) {
   const out: Mark[] = []
-  const clean = (w: Word) => w.text.toLowerCase().replace(/[^a-z']/g, '')
+  const tokens = words.map((w) => w.text.toLowerCase().replace(/[^a-z']/g, ''))
+  let next = 0,
+    nextCue = 0
   for (let i = 0; i < words.length; i++) {
-    const w = words[i],
-      token = clean(w)
-    if (!token) continue
-    if (/^(uh+|um+|erm+|hmm+)$/.test(token))
+    const w = words[i]
+    if (!tokens[i]) continue
+    if (filler.test(tokens[i])) {
       out.push({
         kind: 'Possible filler',
         t: w.t,
         end: w.end,
         detail: 'Transcript contains “' + w.text + '”. Check against the audio.',
       })
-    for (let size = Math.min(4, i, words.length - i); size > 0; size--) {
-      if (w.t - words[i - 1].end > 1.8) break
-      if (words.slice(i, i + size).every((x, k) => clean(x) === clean(words[i - size + k]))) {
+      continue
+    }
+    if (i >= nextCue) {
+      const cue = cuePhrases.find((x) => {
+        const count = x.split(' ').length
+        return tokens.slice(i, i + count).join(' ') === x && words[i + count - 1].end - w.t <= 3
+      })
+      if (cue) {
+        nextCue = i + cue.split(' ').length
         out.push({
-          kind: 'Possible restart',
-          t: words[i - size].t,
-          end: words[i + size - 1].end,
+          kind: 'Rephrasing cue',
+          t: w.t,
+          end: words[nextCue - 1].end,
           detail:
-            'Repeated wording “' +
+            'The transcript includes “' +
             words
-              .slice(i, i + size)
-              .map((x) => x.text)
+              .slice(i, nextCue)
+              .map((v) => v.text)
               .join(' ') +
-            '”. Could be emphasis, a restart or a transcript error.',
+            '”. Listen for a clarification, a correction or an ordinary turn of phrase.',
         })
-        i += size - 1
-        break
       }
     }
+    if (i < next) continue
+    // Permit one intervening filler so “I was, um, I was” stays reviewable.
+    const split = i > 0 && filler.test(tokens[i - 1]) ? i - 1 : i
+    for (let n = Math.min(4, split, words.length - i); n > 0; n--) {
+      if (w.t - words[split - 1].end > 1.8) break
+      const phrase = tokens.slice(i, i + n)
+      if (phrase.some((v, j) => !v || filler.test(v) || v !== tokens[split - n + j])) continue
+      const span = words.slice(split - n, i + n)
+      if (span.some((v, j) => j > 0 && v.t - span[j - 1].end > 1.8)) continue
+      out.push({
+        kind: 'Possible restart',
+        t: span[0].t,
+        end: span.at(-1)!.end,
+        detail:
+          'The transcript reads “' +
+          span.map((v) => v.text).join(' ') +
+          '”. Check whether this was emphasis, a restart or a transcript error.',
+      })
+      next = i + n
+      break
+    }
   }
-  return out
+  return ordered(out)
 }
 const dist = (a: Point, b: Point, aspect: number) => Math.hypot((a[0] - b[0]) * aspect, a[1] - b[1])
 export function features(f: Frame, last: Frame | undefined, aspect: number) {
@@ -124,17 +161,6 @@ export function features(f: Frame, last: Frame | undefined, aspect: number) {
   if (last && f.t - last.t < 0.15 && f.t > last.t) {
     const dt = f.t - last.t
     if (x && last.face) f.motion = dist(x[1], last.face[1], aspect) / dt
-    if (f.body && last.body) {
-      const speeds = [15, 16]
-        .filter((i) => f.body![i] && last.body![i])
-        .map((i) => dist(f.body![i], last.body![i], aspect) / dt)
-      if (speeds.length) {
-        f.speed = avg(speeds)
-        if (last.speed != null) f.acceleration = (f.speed - last.speed) / dt
-        if (f.acceleration != null && last.acceleration != null)
-          f.jerk = (f.acceleration - last.acceleration) / dt
-      }
-    }
   }
 }
 export function movements(fs: Frame[], levels: number[]) {
@@ -229,6 +255,8 @@ export function metrics(r: Result) {
   const usableMotion = r.frames.filter((f) => f.frozen).length <= r.frames.length * 0.5
   const voiced = r.pitch.filter((h) => h > 0),
     usable = q(r.levels, 0.95) >= 0.002
+  const speeds = r.frames.flatMap((f) => (f.speed == null ? [] : [f.speed]))
+  const wrists = usableMotion && speeds.length >= Math.max(5, r.frames.length * 0.7)
   return {
     'Quiet time (%)': usable
       ? Math.round((gaps.reduce((n, m) => n + m.end - m.t, 0) / r.duration) * 100)
@@ -244,10 +272,10 @@ export function metrics(r: Result) {
         : null,
     'Face coverage (%)': Math.round(coverage * 100),
     'Median pitch (Hz)': voiced.length >= 25 ? Math.round(median(voiced)) : null,
-    'Wrist turns / min':
-      usableMotion && r.frames.filter((f) => f.speed != null).length >= r.frames.length * 0.7
-        ? Math.round(marks.filter((m) => m.kind === 'Wrist reversal').length / minutes)
-        : null,
+    'Wrist turns / min': wrists
+      ? Math.round(marks.filter((m) => m.kind === 'Wrist reversal').length / minutes)
+      : null,
+    'Wrist speed (height/s)': wrists ? Number(median(speeds).toFixed(3)) : null,
   }
 }
 export function ordered(events: Mark[]) {

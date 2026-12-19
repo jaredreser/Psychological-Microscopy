@@ -15,3 +15,6 @@ recordings/
 sessions/
 .DS_Store
 public/dependencies.txt
+
+release/
+__pycache__/

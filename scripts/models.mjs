@@ -40,11 +40,16 @@ for (const [url, name, hash] of files) {
   const dest = 'public/models/' + name
   const valid = (data) => createHash('sha256').update(data).digest('hex') === hash
   await mkdir(dirname(dest), { recursive: true })
-  if (valid(await readFile(dest).catch(() => ''))) continue
+  // Keep each static object below the 25 MiB host limit.
+  const split = name.endsWith('decoder_model_merged_quantized.onnx')
+  const parts = split ? [dest + '.0', dest + '.1'] : [dest]
+  const existing = await Promise.all(parts.map((p) => readFile(p).catch(() => Buffer.alloc(0))))
+  if (valid(Buffer.concat(existing))) continue
   console.log('Getting', name)
   const data = execFileSync('curl', ['-fsSL', '--retry', '2', url], { maxBuffer: 40e6 })
   if (!valid(data)) throw Error('Unexpected model file ' + name)
-  await writeFile(dest, data)
+  const step = Math.ceil(data.length / parts.length)
+  for (const [i, path] of parts.entries()) await writeFile(path, data.subarray(i * step, (i + 1) * step))
 }
 const notices = [
   ['@fontsource-variable/manrope', 'Manrope'],

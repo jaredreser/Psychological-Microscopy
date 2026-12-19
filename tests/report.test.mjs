@@ -117,3 +117,24 @@ test('coach test double checks a minimal request and rejects free-form responses
   assert.deepEqual(await selectPlan(sample, 'test', fake('contrast')), { plan: 'contrast' })
   await assert.rejects(() => selectPlan(sample, 'test', fake('random text')))
 })
+
+import { screen } from '../src/selfcheck.ts'
+test('self check uses two responses only and withholds incomplete scores', () => {
+  assert.equal(screen([null, 2]), null)
+  assert.equal(screen([null, null]), null)
+  assert.equal(screen([0, 0, 3]), null)
+  assert.equal(screen([4, 0]), null)
+  assert.equal(screen([1.5, 0.5]), null)
+  for (let x = 0; x <= 3; x++)
+    for (let y = 0; y <= 3; y++) {
+      assert.deepEqual(screen([x, y]), { total: x + y, review: x + y >= 3 })
+    }
+})
+
+import { questionFromAnswer } from '../src/followup.ts'
+test('local interview follows a detail or a repair, and abstains on very short input', () => {
+  const words = (s) => s.split(' ').map((text, i) => ({ text, t: i * 0.4, end: i * 0.4 + 0.3 }))
+  assert.equal(questionFromAnswer(words('small sample')), null)
+  assert.match(questionFromAnswer(words('I walked to the library by the river')).text, /library/)
+  assert.equal(questionFromAnswer(words('I I drove to the the village')).title, 'Rephrase a point')
+})

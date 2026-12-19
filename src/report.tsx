@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
   Activity,
-  ArrowRight,
   BookOpen,
   Check,
   Clock,
@@ -28,8 +27,62 @@ type Open = (t: number, m?: Mark) => void
 type ReportProps = { session: Session; history: Summary[]; open: Open; context: (c: Context) => void }
 export const dateLabel = (v: string) =>
   new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+type Baseline = ReturnType<typeof compare>
+function HistoryChart({ rows, series }: Baseline) {
+  const [field, select] = useState('')
+  const [id, choose] = useState('')
+  const choices = rows.filter((row) => row.base != null && row.now != null)
+  const row = choices.find((x) => x.key === field) ?? choices[0]
+  if (!row) return null
+  const active = series.find((s) => s.id === id) ?? series.at(-1)!
+  const value = active.measures[row.key]
+  const ceiling = Math.max(row.high, row.now!) || 1
+  return (
+    <div className="history-chart">
+      <select aria-label="Chart measure" value={row.key} onChange={(e) => select(e.target.value)}>
+        {choices.map((x) => (
+          <option key={x.key}>{x.key}</option>
+        ))}
+      </select>
+      <div className="bars" role="group" aria-label="Sessions from oldest to most recent">
+        {series.map((s) => {
+          const v = s.measures[row.key]
+          const label = dateLabel(s.date) + ' · ' + (v ?? 'Unavailable')
+          return (
+            <button
+              key={s.id}
+              title={label}
+              aria-label={label}
+              onClick={() => choose(s.id)}
+              aria-pressed={active.id === s.id}
+            >
+              {v == null ? (
+                <span>—</span>
+              ) : (
+                <i style={{ height: Math.max(2, (100 * v) / ceiling) + '%' }} />
+              )}
+            </button>
+          )
+        })}
+        <div className="median-rule" style={{ bottom: (row.base! * 100) / ceiling + '%' }} />
+      </div>
+      <small className="flex spread">
+        <span>Oldest</span>
+        <span>Dashed line · median {row.base}</span>
+        <span>Here</span>
+      </small>
+      <div className="chart-value" aria-live="polite">
+        <b>{value ?? '—'}</b>{' '}
+        <small>
+          {dateLabel(active.date)} · {active.name}
+        </small>
+      </div>
+    </div>
+  )
+}
 export function Reference({ item, history }: { item: Summary; history: Summary[] }) {
-  const { n, rows } = compare(item, history)
+  const result = compare(item, history)
+  const { n, rows } = result
   const shifted = rows.filter(
     (x) => x.diff != null && x.now != null && (x.now < x.low || x.now > x.high),
   )
@@ -56,6 +109,7 @@ export function Reference({ item, history }: { item: Summary; history: Summary[]
           quality can change the result.
         </p>
       )}
+      <HistoryChart {...result} />
       <div className="table-wrap">
         <table>
           <thead>
@@ -162,6 +216,8 @@ export function Report({ session, history, open, context }: ReportProps) {
   const insights = observations(session),
     advice = contextAdvice(session.context)
   const groups = episodes(r.events)
+  const reflections = r.events.filter((m) => !m.dismiss && (m.note || m.reflection))
+  const counts = Array.from(new Set(reflections.map((m) => m.reflection).filter(Boolean)))
   return (
     <div className="stack report">
       <div className="row spread">
@@ -198,14 +254,14 @@ export function Report({ session, history, open, context }: ReportProps) {
       </div>
       <div className="report-columns">
         <div className="stack">
-          {insights.map(({ title, body, tryThis, mark }) => (
+          {insights.map(({ title, body, tryThis, mark, at }) => (
             <article className="pane stack finding" key={title}>
               <div className="row spread">
                 <h3>{title}</h3>
-                {mark && (
-                  <button className="link mono" onClick={() => open(mark.t, mark)}>
+                {(mark || at != null) && (
+                  <button className="link mono" onClick={() => open(mark?.t ?? at!, mark)}>
                     <Play size={13} />
-                    {fmt(mark.t, 2)}
+                    {fmt(mark?.t ?? at!, 2)}
                   </button>
                 )}
               </div>
@@ -244,6 +300,35 @@ export function Report({ session, history, open, context }: ReportProps) {
           <SegmentTable session={session} open={open} />
         </div>
         <div className="stack">
+          {reflections.length > 0 && (
+            <article className="pane stack reflections">
+              <h3>
+                <FileText />
+                What you remember
+              </h3>
+              <small>From your own notes. Only you can say what you were doing at these moments.</small>
+              {counts.length > 0 && (
+                <div className="row">
+                  {counts.map((x) => (
+                    <span key={x}>
+                      {x} · {reflections.filter((m) => m.reflection === x).length}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {reflections.map((m, i) => (
+                <div key={i}>
+                  <button className="link" onClick={() => open(m.t, m)}>
+                    <Play size={12} />
+                    <time>{fmt(m.t, 2)}</time>
+                    {m.kind}
+                  </button>
+                  {m.reflection && <strong>{m.reflection}</strong>}
+                  {m.note && <p>{m.note}</p>}
+                </div>
+              ))}
+            </article>
+          )}
           <div className="pane stack">
             <h3>
               <BookOpen /> Your context
@@ -291,8 +376,8 @@ const fields = [
   ['eye', 'Eye opening', 'ratio'],
   ['lip', 'Lip opening', 'ratio'],
   ['speed', 'Mean wrist speed', 'height/s'],
-  ['acceleration', 'Wrist speed change', 'height/s²'],
-  ['jerk', 'Wrist speed second derivative', 'height/s³'],
+  ['acceleration', 'Mean wrist acceleration magnitude', 'height/s²'],
+  ['jerk', 'Mean wrist jerk magnitude', 'height/s³'],
 ] as const
 export function DataPanel({ session, open }: { session: Session; open: Open }) {
   const r = session.result
@@ -355,9 +440,9 @@ export function DataPanel({ session, open }: { session: Session; open: Open }) {
           </table>
         </div>
         <small>
-          Positions use the video frame, so camera motion matters. Distances use frame height.
-          Derivatives of speed magnify tracking jitter. Pitch uses periodic audio windows only. A dash
-          means unavailable.
+          Positions use the video frame, so camera motion matters. Distances use frame height. Wrist
+          derivatives use a local 400 ms fit and can magnify tracking jitter. Pitch uses periodic audio
+          windows only. A dash means unavailable.
         </small>
       </div>
       <SegmentTable session={session} open={open} />
@@ -389,7 +474,7 @@ export function DataPanel({ session, open }: { session: Session; open: Open }) {
                   <td>{Math.round(1000 * (m.end - m.t))} ms</td>
                   <td>{m.kind}</td>
                   <td>{m.dismiss ? 'Dismissed' : 'Included'}</td>
-                  <td>{m.note || '—'}</td>
+                  <td>{[m.reflection, m.note].filter(Boolean).join(' · ') || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -429,7 +514,7 @@ export function ExportPanel({ session, close }: { session: Session; close: () =>
     )
     download(
       [
-        'time_sec,nose_speed,eye_ratio,lip_ratio,wrist_speed,wrist_speed_d1,wrist_speed_d2,audio_rms,pitch_hz',
+        'time_sec,nose_speed,eye_ratio,lip_ratio,wrist_speed,wrist_acceleration,wrist_jerk,audio_rms,pitch_hz',
         ...rows,
       ].join('\n'),
       'text/csv',
@@ -501,7 +586,7 @@ export function HistoryPage({
           <h2>No saved sessions yet</h2>
           <p>Analyze a recording, then choose Save summary to start building a personal baseline.</p>
           <button className="primary" onClick={start}>
-            Go to workspace <ArrowRight size={17} />
+            Go to workspace
           </button>
         </div>
       ) : (
@@ -516,7 +601,6 @@ export function HistoryPage({
                       {dateLabel(h.date)} · {h.protocol || h.kind} · {fmt(h.duration, 0)}
                     </small>
                   </span>
-                  <ArrowRight size={18} />
                 </button>
                 <button className="icon" aria-label={'Delete ' + h.name} onClick={() => remove(h)}>
                   <Trash2 />

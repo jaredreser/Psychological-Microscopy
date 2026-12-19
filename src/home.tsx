@@ -1,14 +1,5 @@
 import { useState } from 'react'
-import {
-  ArrowUpRight,
-  Upload,
-  Video,
-  MessagesSquare,
-  Play,
-  LockKeyhole,
-  ArrowRight,
-  Activity,
-} from 'lucide-react'
+import { Upload, Video, MessagesSquare, Play, LockKeyhole, Activity } from 'lucide-react'
 import { FaceArt } from './mesh'
 import type { Kind } from './session'
 const cards = [
@@ -95,7 +86,6 @@ export function Home({
                 <i>
                   <Icon size={23} />
                 </i>
-                <ArrowUpRight className="arrow" size={20} />
               </span>
               <strong>{drag && kind === 'Upload' ? 'Drop your video here' : label}</strong>
               <span className="description">{text}</span>
@@ -106,7 +96,7 @@ export function Home({
       <div className="home-note">
         New to the lab?{' '}
         <button className="link" onClick={method}>
-          Learn how it works <ArrowRight size={15} />
+          Learn how it works
         </button>
       </div>
     </div>

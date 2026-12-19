@@ -1,18 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  ArrowRight,
-  FileVideo,
-  Video,
-  Mic,
-  Square,
-  AlertCircle,
-  ChevronRight,
-  Upload,
-  Camera,
-} from 'lucide-react'
+import { FileVideo, Video, Mic, Square, AlertCircle, Upload, Camera } from 'lucide-react'
 import { Modal, ContextFields } from './common'
 import { fmt, clamp } from './signals'
 import { type Kind, type Chapter, type Preferences, protocols, prompts, type Protocol } from './session'
+import { listenForFollowUp, type FollowUp } from './followup'
 import './capture.css'
 
 export type Take = {
@@ -56,8 +47,13 @@ export function Capture(props: Props) {
   const [confirm, setConfirm] = useState(false)
   const protocolSteps = protocols[protocol],
     current = chapters.at(-1)
-  const question = prompts[current?.key || protocolSteps[0]]
+  const listener = useRef<ReturnType<typeof listenForFollowUp> | null>(null)
+  const [adaptive, respond] = useState<FollowUp | null>(null)
+  const question =
+    current?.key === 'detail' && adaptive ? adaptive : prompts[current?.key || protocolSteps[0]]
   const release = () => {
+    listener.current?.dispose()
+    listener.current = null
     clearInterval(clock.current)
     if (recorder.current?.state === 'recording') recorder.current.stop()
     stream.current?.getTracks().forEach((t) => t.stop())
@@ -77,8 +73,8 @@ export function Capture(props: Props) {
   useEffect(() => {
     if (phase === 'ready' && video.current) video.current.srcObject = stream.current
   }, [phase])
-  function cancel() {
-    if (phase === 'recording' && !confirm) {
+  function cancel(discard = false) {
+    if (phase === 'recording' && !discard) {
       setConfirm(true)
       return
     }
@@ -110,6 +106,10 @@ export function Capture(props: Props) {
       stream.current = s
       const ctx = (audio.current = new AudioContext())
       await ctx.resume()
+      if (stopped.current) {
+        release()
+        return
+      }
       const source = ctx.createMediaStreamSource(s),
         analyzer = ctx.createAnalyser()
       analyzer.fftSize = 2048
@@ -133,6 +133,10 @@ export function Capture(props: Props) {
           if (now >= 179.5) finish()
         }
       }, 65)
+      if (stopped.current) {
+        release()
+        return
+      }
       step('ready')
     } catch (e) {
       release()
@@ -192,6 +196,15 @@ export function Capture(props: Props) {
     }
   }
   function advance(key: string) {
+    if (chapters.length === 1 && prefs.transcribe && stream.current) {
+      try {
+        listener.current = listenForFollowUp(stream.current, respond)
+      } catch {
+        listener.current = null
+      }
+    }
+    if (chapters.length === 2) listener.current?.end()
+    if (chapters.length >= protocolSteps.length) listener.current?.dispose()
     chapterList.current = [...chapters, { key, t: (performance.now() - start.current) / 1000 }]
     setChapters(chapterList.current)
     speech.current = { last: 0, count: 0 }
@@ -205,7 +218,7 @@ export function Capture(props: Props) {
   const title = upload ? 'Upload video' : guided ? 'Guided interview' : 'Record yourself'
   const seconds = elapsed - (current?.t || 0)
   return (
-    <Modal title={title} wide={phase !== 'setup'} close={cancel}>
+    <Modal title={title} wide={phase !== 'setup'} close={() => cancel()}>
       {error && (
         <div className="notice error" role="alert">
           <AlertCircle />
@@ -261,8 +274,8 @@ export function Capture(props: Props) {
                 ))}
               </ol>
               <small>
-                Move through the prompts at your own pace. A final optional question adapts to audio
-                pauses. Finish at any time.
+                Finish at any time. With English transcription on, the app can ask about a word in your
+                second answer. Otherwise, the optional follow-up adapts to pauses.
               </small>
             </div>
           )}
@@ -273,7 +286,7 @@ export function Capture(props: Props) {
               update={(context) => setPrefs({ ...prefs, context })}
             />
           </details>
-          <details>
+          <details open>
             <summary>Tracking and transcription</summary>
             <div className="stack">
               <label className="check">
@@ -310,10 +323,7 @@ export function Capture(props: Props) {
             onClick={prepare}
           >
             {upload ? (
-              <>
-                <ArrowRight />
-                Analyze video
-              </>
+              <>Analyze video</>
             ) : (
               <>
                 <Video />
@@ -370,7 +380,7 @@ export function Capture(props: Props) {
               <p>Discard this recording? The camera is still running.</p>
               <div className="row">
                 <button onClick={() => setConfirm(false)}>Keep recording</button>
-                <button className="danger" onClick={cancel}>
+                <button className="danger" onClick={() => cancel(true)}>
                   Discard
                 </button>
               </div>
@@ -392,6 +402,7 @@ export function Capture(props: Props) {
                   onClick={() =>
                     advance(
                       protocolSteps[chapters.length] ||
+                        (adaptive ? 'detail' : null) ||
                         (gaps >= 2
                           ? 'paced'
                           : protocol === 'Movement and timing'
@@ -400,8 +411,11 @@ export function Capture(props: Props) {
                     )
                   }
                 >
-                  {chapters.length < protocolSteps.length ? 'Next prompt' : 'Optional follow-up'}
-                  <ChevronRight />
+                  {chapters.length < protocolSteps.length
+                    ? 'Next prompt'
+                    : adaptive
+                      ? 'AI follow-up'
+                      : 'Optional follow-up'}
                 </button>
               )}
             </div>

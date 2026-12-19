@@ -104,7 +104,7 @@
   left: 17px;
   padding: 6px 10px;
   border-radius: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: #dbd9ef;
   pointer-events: none;
 }
@@ -285,7 +285,7 @@
 }
 .event-head .mono {
   color: #a1a4bb;
-  font-size: 11px;
+  font-size: 12px;
 }
 .dismissed .event-head strong {
   color: var(--muted);
@@ -304,6 +304,33 @@
 }
 .edit-event .row {
   gap: 6px;
+}
+.remember {
+  font-size: 13px;
+  color: var(--muted);
+}
+.remember select {
+  display: block;
+  width: 100%;
+  font-size: 13px;
+  padding: 7px;
+  margin-top: 4px;
+}
+.reflections .row span {
+  background: #201e34;
+  border-radius: 7px;
+  color: #cfbfff;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.reflections strong {
+  display: block;
+  font-size: 14px;
+  margin-top: 4px;
+}
+.reflections p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .edit-event textarea {
   background: #10101c;
@@ -417,7 +444,7 @@
 }
 .ruler time {
   color: #9799b2;
-  font-size: 11px;
+  font-size: 12px;
 }
 .markers {
   z-index: 2;
@@ -691,7 +718,7 @@ progress {
     font-size: 21px;
   }
   .workspace-title small {
-    font-size: 11px;
+    font-size: 12px;
   }
   .actions {
     gap: 7px;
@@ -715,7 +742,7 @@ progress {
     gap: 4px;
   }
   .controls time {
-    font-size: 11px;
+    font-size: 12px;
   }
   .controls time span {
     display: none;
@@ -737,7 +764,7 @@ progress {
   }
   .tag,
   .frame-number {
-    font-size: 10px;
+    font-size: 12px;
     top: 8px;
     left: 8px;
   }
@@ -750,14 +777,14 @@ progress {
     gap: 5px;
   }
   .layer-bar button {
-    font-size: 11px;
+    font-size: 12px;
     padding: 7px 8px;
   }
   .event-head {
     grid-template-columns: 7px 59px 1fr auto;
   }
   .event-head time {
-    font-size: 11px;
+    font-size: 12px;
   }
   .event-head strong {
     font-size: 13px;
@@ -776,7 +803,7 @@ progress {
     width: 29px;
   }
   .track-labels span {
-    font-size: 11px;
+    font-size: 12px;
   }
   .track-labels svg {
     display: none;
@@ -800,7 +827,7 @@ progress {
     font-size: 24px;
   }
   .print {
-    font-size: 11px;
+    font-size: 12px;
     padding: 8px 11px;
   }
 }
@@ -893,4 +920,117 @@ progress {
   .timeline small {
     margin-top: 9px;
   }
+}
+
+.pane.stack p {
+  font-size: 1rem;
+}
+.event-head strong,
+.event-head time {
+  font-size: 14px;
+}
+.event-head {
+  grid-template-columns: 8px 70px minmax(0, 1fr) auto;
+}
+@media (max-width: 600px) {
+  .ruler time {
+    font-size: 12px;
+  }
+  .event-head time {
+    font-size: 12px;
+  }
+  .event-head {
+    grid-template-columns: 7px 61px minmax(0, 1fr) auto;
+  }
+  .controls select {
+    padding-right: 23px !important;
+    background-position: right 4px center !important;
+  }
+}
+.history-chart {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  background: #0e0e18;
+  border: 1px solid var(--line);
+  padding: 13px;
+  border-radius: 12px;
+}
+.history-chart select {
+  font-size: 13px;
+  max-width: 100%;
+}
+.history-chart small {
+  font-size: 11px;
+}
+.bars {
+  display: flex;
+  position: relative;
+  height: 80px;
+  margin-top: 9px;
+  gap: 3px;
+  border-bottom: 1px solid var(--line);
+}
+.bars button {
+  display: flex;
+  align-items: flex-end;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.bars button:hover {
+  background: #ffffff09;
+}
+.bars i {
+  display: block;
+  width: 75%;
+  max-width: 42px;
+  border-radius: 4px 4px 0 0;
+  background: #635a9b;
+  transition: height 0.22s;
+}
+.bars button:last-of-type i {
+  background: #9a84f3;
+}
+.bars button[aria-pressed='true'] i {
+  background: var(--mint);
+}
+.bars .median-rule {
+  pointer-events: none;
+  position: absolute;
+  border-top: 1px dashed #ffffffb8;
+  width: 100%;
+  left: 0;
+}
+.chart-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chart-value b {
+  color: var(--mint);
+  font: 18px var(--mono);
+}
+.chart-value small {
+  overflow-wrap: anywhere;
+}
+.frame-readings {
+  background: #0d0e16;
+  border-radius: 8px;
+  padding: 12px 14px;
+  gap: 9px 19px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 12px;
+}
+.frame-readings time {
+  color: var(--purple);
+}
+.frame-readings b {
+  font: 12px var(--mono);
+  color: #e6e4f3;
 }

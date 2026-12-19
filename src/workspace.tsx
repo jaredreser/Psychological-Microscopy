@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft,
+  Plus,
   Bookmark,
   Check,
   Download,
@@ -78,7 +78,7 @@ export function Workspace({ active, session: s, history, update, save, exit, aut
         return
       }
       const now = latest.current
-      update({ ...now, result: replaceWords(now.result, words) })
+      update({ ...now, result: replaceWords(now.result, words, now.chapters) })
       stop()
     }
     w.postMessage({ samples: r.audio, base: new URL('.', location.href).href })
@@ -106,7 +106,7 @@ export function Workspace({ active, session: s, history, update, save, exit, aut
       <div className="row spread">
         <div className="flex workspace-title">
           <button aria-label="New session" title="New session" className="icon" onClick={exit}>
-            <ArrowLeft />
+            <Plus />
           </button>
           <div>
             <h1>{s.name}</h1>

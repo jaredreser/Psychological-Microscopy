@@ -10,7 +10,7 @@ import {
   MoveHorizontal,
   ChartSpline,
 } from 'lucide-react'
-import { fmt, q, clamp, type Frame, type Result, type Mark } from './signals'
+import { fmt, q, clamp, frameAt, type Frame, type Result, type Mark } from './signals'
 import { type Chapter, prompts } from './session'
 export const colors = {
   audio: '#75dfcb',
@@ -34,7 +34,7 @@ type Track = {
   wave?: boolean
   icon: typeof Eye
 }
-function trace(frames: Frame[], field: 'motion' | 'eye' | 'lip' | 'speed') {
+function trace(frames: Frame[], field: 'motion' | 'eye' | 'lip' | 'speed' | 'acceleration' | 'jerk') {
   return frames.map((f) => f[field] ?? NaN)
 }
 function Trace({ track, start, end }: { track: Track; start: number; end: number }) {
@@ -116,6 +116,8 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
         values: pitch.map((v) => v || NaN),
         x: (i) => i / 50,
       },
+      { name: 'Accel.', icon: Activity, color: '#a5dffe', values: trace(frames, 'acceleration'), x },
+      { name: 'Jerk', icon: ChartSpline, color: '#b4b6ff', values: trace(frames, 'jerk'), x },
     ]
     return all.filter((a) => a.values.some(Number.isFinite))
   }, [frames, levels, pitch])
@@ -136,14 +138,21 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
   const visible = events.filter((m) => !m.dismiss && m.end >= start && m.t <= end)
   const labels = [0, 0.25, 0.5, 0.75, 1]
   const shown = expanded ? tracks : tracks.slice(0, 4)
+  const frame = frames[frameAt(frames, time)]
   return (
     <section className="timeline pane">
       <div className="row spread">
         <h3>Behavioral timeline</h3>
         <div className="flex">
-          {tracks.length > 4 && (
+          {tracks.length > 0 && (
             <button className="link" onClick={() => setExpanded(!expanded)}>
-              {expanded ? 'Fewer tracks' : 'All tracks'}
+              {tracks.length > 4
+                ? expanded
+                  ? 'Fewer tracks'
+                  : 'All tracks'
+                : expanded
+                  ? 'Hide values'
+                  : 'Show values'}
             </button>
           )}
           <button
@@ -240,6 +249,33 @@ export function Timeline({ result, time, seek, chapters, select }: TimelineProps
             seek(v + windowSize / 2)
           }}
         />
+      )}
+      {expanded && frame && (
+        <div className="frame-readings row">
+          <time>{fmt(time, 3)}</time>
+          {(
+            [
+              ['Audio', levels[Math.floor(time * 100)], ' RMS'],
+              ['Eyes', frame.eye, ''],
+              ['Mouth', frame.lip, ''],
+              ['Head', frame.motion, ' height/s'],
+              ['Wrists', frame.speed, ' height/s'],
+              ['Accel.', frame.acceleration, ' height/s²'],
+              ['Jerk', frame.jerk, ' height/s³'],
+              ['Pitch', pitch[Math.floor(time * 50)] || undefined, ' Hz'],
+            ] as const
+          ).map(([name, value, unit]) =>
+            value == null ? null : (
+              <span key={name}>
+                {name}{' '}
+                <b>
+                  {value.toFixed(name === 'Pitch' ? 0 : 3)}
+                  {unit}
+                </b>
+              </span>
+            ),
+          )}
+        </div>
       )}
       <small>
         {tracks.length

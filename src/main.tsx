@@ -2,11 +2,11 @@ import './base.css'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import {
+  HeartPulse,
   Settings2,
   PanelsTopLeft,
   History,
   BookOpen,
-  ArrowUpRight,
   LoaderCircle,
   ShieldCheck,
 } from 'lucide-react'
@@ -25,10 +25,11 @@ import { example } from './mesh'
 import { Capture, type Take } from './capture'
 import { Workspace } from './workspace'
 import { HistoryPage } from './report'
-import './base.css'
+import { CheckIn } from './checkin'
 const navigation = [
   ['Workspace', PanelsTopLeft],
   ['Sessions', History],
+  ['Check-in', HeartPulse],
   ['Method', BookOpen],
 ] as const
 function App() {
@@ -195,7 +196,9 @@ function App() {
         </div>
       </header>
       <main className="wrap">
-        {page === 'Method' ? (
+        {page === 'Check-in' ? (
+          <CheckIn />
+        ) : page === 'Method' ? (
           <Method />
         ) : page === 'Sessions' ? (
           <HistoryPage
@@ -279,10 +282,10 @@ function App() {
           <span>For self-observation only. No medical diagnoses.</span>
           <span className="flex">
             <a href={article} target="_blank" rel="noreferrer">
-              Original essay <ArrowUpRight size={14} />
+              Original essay
             </a>
             <a href={github} target="_blank" rel="noreferrer">
-              GitHub <ArrowUpRight size={14} />
+              GitHub
             </a>
           </span>
         </div>

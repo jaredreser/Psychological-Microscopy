@@ -2,6 +2,7 @@ import { MP4, QTFF, WEBM, MATROSKA, BlobSource, Input, AudioBufferSink, CanvasSi
 import { FilesetResolver, FaceLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { grayscale, changed, inView } from './pixels'
 import { pitchTrack } from './acoustics'
+import { wristKinematics } from './kinematics'
 import {
   pack,
   briefSounds,
@@ -152,6 +153,7 @@ export async function analyze(
     }
     if (!frames.length) throw Error('Could not read any frames from this clip.')
     pack(frames.at(-1))
+    wristKinematics(frames, video.displayWidth / video.displayHeight)
     if (dark > frames.length * 0.6) warnings.push('Most frames are dark. Try brighter, even lighting.')
     if (frames.filter((f) => f.frozen).length > frames.length * 0.5)
       warnings.push('Most frames show almost no pixel change. Motion rates are withheld.')
@@ -160,7 +162,9 @@ export async function analyze(
         'Face tracking below 70%. Treat facial events as incomplete. Use brighter light and face the camera.',
       )
     if (pose && !frames.some((f) => f.speed != null))
-      warnings.push('Wrists out of view or too little tracking confidence.')
+      warnings.push(
+        'No reliable moving wrist track. Keep your hands in view if you want to compare gestures.',
+      )
     const useful = q(levels, 0.95) >= 0.002
     return {
       frames,

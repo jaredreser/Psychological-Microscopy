@@ -28,18 +28,20 @@ export function compare(item: Summary, history: Summary[]) {
     const data = matches
       .map((h) => h.measures[key])
       .filter((v): v is number => v != null && Number.isFinite(v))
-    const base = data.length >= 3 ? Number(median(data).toFixed(1)) : null
+    const precision = key === 'Wrist speed (height/s)' ? 3 : 1
+    const base = data.length >= 3 ? Number(median(data).toFixed(precision)) : null
     const now = item.measures[key]
-    const diff = now == null || base == null ? null : Number((now - base).toFixed(1))
+    const diff = now == null || base == null ? null : Number((now - base).toFixed(precision))
     return { key, now, base, diff, n: data.length, low: Math.min(...data), high: Math.max(...data) }
   })
-  return { n: matches.length, rows }
+  return { n: matches.length, rows, series: [...matches].reverse().concat(item) }
 }
 export function episodes(events: Mark[]) {
   const list = events.filter((m) => !m.dismiss && m.kind !== 'My note')
   const anchors = [
     'Possible restart',
     'Possible filler',
+    'Rephrasing cue',
     'Break inside word timing',
     'Quiet gap',
     'Short sound',
@@ -130,12 +132,52 @@ export function readback(words: Word[]) {
   }
   return steps.reverse()
 }
-export type Observation = { title: string; body: string; tryThis: string; mark?: Mark }
+export type Observation = { title: string; body: string; tryThis: string; mark?: Mark; at?: number }
+// Compare equal-sized, disjoint runs in a single task. Report only the
+// largest contrast. Do not infer a person's speed from the duration.
+export function paceContrast(words: Word[], chapters: Chapter[], gaps: Mark[]) {
+  let candidate:
+    | {
+        t: number
+        text: string
+        length: number
+        typical: number
+        quiet: number
+        ratio: number
+        n: number
+      }
+    | undefined
+  const starts = chapters.length ? chapters.map((c) => c.t) : [0]
+  starts.forEach((from, i) => {
+    const to = starts[i + 1] ?? Infinity
+    const section = words.filter((w) => w.t >= from && w.end <= to)
+    const samples = []
+    for (let j = 0; j + 5 <= section.length; j += 5) {
+      const run = section.slice(j, j + 5)
+      const t = run[0].t,
+        end = run[4].end
+      if (run.some((w) => w.end <= w.t) || end - t < 0.65) continue
+      samples.push({ t, end, length: end - t, text: run.map((w) => w.text).join(' ') })
+    }
+    if (samples.length < 4) return
+    const longest = samples.sort((a, b) => b.length - a.length)[0]
+    const typical = median(samples.map((s) => s.length))
+    const ratio = longest.length / typical
+    if (ratio < 1.5 || longest.length - typical < 0.7 || (candidate && candidate.ratio >= ratio)) return
+    const quiet = gaps.reduce(
+      (n, g) => n + Math.max(0, Math.min(longest.end, g.end) - Math.max(longest.t, g.t)),
+      0,
+    )
+    candidate = { ...longest, typical, ratio, quiet, n: samples.length }
+  })
+  return candidate
+}
 export function observations(s: Session): Observation[] {
   const r = s.result,
     marks = r.events.filter((m) => !m.dismiss)
   const gaps = marks.filter((m) => m.kind === 'Quiet gap').sort((a, b) => b.end - b.t - a.end + a.t)
   const repetitions = marks.filter((e) => e.kind === 'Possible restart')
+  const rephrasing = marks.find((e) => e.kind === 'Rephrasing cue')
   const slips = marks.filter((e) => e.kind === 'Break inside word timing')
   const wrist = marks.filter((e) => e.kind === 'Wrist pause' || e.kind === 'Wrist reversal')
   const mouth = marks.filter((e) => e.kind === 'Quiet mouth opening')
@@ -144,14 +186,20 @@ export function observations(s: Session): Observation[] {
     out.push({
       title: 'Repeated wording',
       body:
-        repetitions.length +
-        ' repeated ' +
-        (repetitions.length === 1 ? 'phrase appears' : 'phrases appear') +
-        ' in the transcript. ' +
-        repetitions[0].detail,
+        (repetitions.length > 1
+          ? 'The transcript contains ' + repetitions.length + ' possible restarts. '
+          : '') + repetitions[0].detail,
       mark: repetitions[0],
       tryThis:
         'Listen once at normal speed, then at 0.5×. Note whether you were changing the phrasing, emphasizing a point, or looking for a word.',
+    })
+  if (rephrasing)
+    out.push({
+      title: 'A possible change of wording',
+      body: rephrasing.detail,
+      mark: rephrasing,
+      tryThis:
+        'Write down the thought just before and after this point. Did the meaning change, or did you find a clearer way to say it?',
     })
   if (slips.length)
     out.push({
@@ -161,23 +209,55 @@ export function observations(s: Session): Observation[] {
       tryThis:
         'If you hear two attempts, select the word in Transcript. Type both attempts with a space between them and compare the updated count.',
     })
+  const contrast = paceContrast(r.words, s.chapters, gaps)
+  if (contrast)
+    out.push({
+      title: 'Where the pace changed',
+      at: contrast.t,
+      body:
+        '“' +
+        contrast.text +
+        '” took about ' +
+        contrast.length.toFixed(2) +
+        ' seconds. The median for ' +
+        contrast.n +
+        ' consecutive groups of five words in this task was ' +
+        contrast.typical.toFixed(2) +
+        ' seconds. ' +
+        (contrast.quiet >= 0.1
+          ? 'Quiet gaps accounted for ' + contrast.quiet.toFixed(2) + ' seconds of that stretch. '
+          : '') +
+        'Long words, emphasis and transcription timing can change this comparison.',
+      tryThis:
+        'Replay this passage at normal speed. Listen for a deliberate pause or a change of wording. Try saying the same phrase again and compare.',
+    })
   if (gaps.length) {
     const m = gaps[0],
       length = m.end - m.t
     const middle = median(gaps.map((g) => g.end - g.t))
     const boundary = s.chapters.find((c) => c.t > 0 && c.t > m.t - 0.4 && c.t < m.end + 0.4)
+    const before = r.words.filter((w) => w.end <= m.t + 0.08 && w.end >= m.t - 1.5).slice(-3)
+    const after = r.words.filter((w) => w.t >= m.end - 0.08 && w.t <= m.end + 1.5).slice(0, 3)
+    const nearby =
+      before.length && after.length && !boundary
+        ? 'Nearby words in the transcript were “' +
+          before.map((w) => w.text).join(' ') +
+          ' … ' +
+          after.map((w) => w.text).join(' ') +
+          '”. '
+        : ''
     out.push({
       title: 'Longest quiet gap',
       mark: m,
       body:
-        'The longest of ' +
-        gaps.length +
-        ' quiet ' +
-        (gaps.length === 1 ? 'gap lasts ' : 'gaps lasts ') +
+        (gaps.length === 1
+          ? 'One quiet gap lasts '
+          : 'The longest of ' + gaps.length + ' quiet gaps lasts ') +
         length.toFixed(2) +
         ' seconds at ' +
         fmt(m.t, 2) +
         '. ' +
+        nearby +
         (gaps.length >= 3 ? 'The median gap here is ' + middle.toFixed(2) + ' seconds. ' : '') +
         (boundary
           ? 'This was near a change of prompt, so reading time may account for it.'
@@ -214,7 +294,7 @@ export function observations(s: Session): Observation[] {
       fast = sorted[0],
       slow = sorted.at(-1)!
     out.push({
-      title: 'Speaking pace by task',
+      title: s.chapters.length ? 'Speaking pace by task' : 'Speaking pace across the clip',
       body:
         fast.label +
         ' measured ' +
@@ -224,7 +304,9 @@ export function observations(s: Session): Observation[] {
         ' measured ' +
         slow.pace +
         '. The calculation includes quiet time. Prompt length and transcription errors can affect it.',
-      tryThis: 'Try both tasks again with the same time limit. Check whether the difference recurs.',
+      tryThis: s.chapters.length
+        ? 'Try both tasks again with the same time limit. Check whether the difference recurs.'
+        : 'Repeat your explanation in one more take. Check whether your pace changes in the same direction.',
     })
   }
   if (!out.length)

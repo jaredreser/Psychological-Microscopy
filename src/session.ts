@@ -37,6 +37,11 @@ export const prompts: Record<string, Prompt> = {
     text: 'Tell me about a time you changed your mind. What made a difference?',
     tip: 'Choose an everyday decision you feel comfortable discussing.',
   },
+  detail: {
+    title: 'Follow-up detail',
+    text: 'Tell me more about something you left out of your answer.',
+    tip: 'Explain it to someone who was not there.',
+  },
   paced: {
     title: 'Try a pause',
     text: 'Explain that again. Take a full breath between the two most important points.',
@@ -54,7 +59,7 @@ export type Preferences = { pose: boolean; transcribe: boolean; context: Context
 export type Context = { age: string; sleep: string; stress: string; energy: string; focus: string }
 export const initial: Preferences = {
   pose: true,
-  transcribe: false,
+  transcribe: true,
   context: { age: '', sleep: '', stress: '', energy: '', focus: '' },
 }
 export type Session = {

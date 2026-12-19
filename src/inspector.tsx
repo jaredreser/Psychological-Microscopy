@@ -28,6 +28,16 @@ import { type Session } from './session'
 import { editWord, replaceWords } from './transcript'
 
 export type SpeechStatus = { run: () => void; stop: () => void; busy: string; error: string }
+const reflections = [
+  'Looking for a word',
+  'Changing my wording',
+  'Pausing on purpose',
+  'Emphasizing a point',
+  'Losing my place',
+  'Taking a breath',
+  'Reacting to a distraction',
+  'Unsure',
+]
 type Props = {
   session: Session
   update: (result: Result) => void
@@ -49,18 +59,18 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     [error, warn] = useState('')
   const [show, toggle] = useState({ face: true, body: true, trails: false })
   const [mode, setMode] = useState<'Events' | 'Transcript'>('Events')
-  const [filter, filterBy] = useState('All events'),
+  const [filter, filterBy] = useState(target?.dismiss ? 'Dismissed' : 'All events'),
     [picked, pick] = useState<Mark | undefined>(target)
   const [adding, add] = useState(false),
-    [note, write] = useState(''),
+    [note, write] = useState(target?.note || ''),
+    [reflection, recall] = useState(target?.reflection || ''),
     [edit, setEdit] = useState(-1),
     [draft, type] = useState('')
   const [loop, repeat] = useState(false)
   const active = useRef<HTMLButtonElement>(null),
     currentTime = useRef(at)
-  const events = r.events.filter(
-    (m) =>
-      filter === 'All events' || (filter === 'Dismissed' ? m.dismiss : m.kind === filter && !m.dismiss),
+  const events = r.events.filter((m) =>
+    filter === 'Dismissed' ? m.dismiss : !m.dismiss && (filter === 'All events' || m.kind === filter),
   )
   const kinds = Array.from(new Set(r.events.map((e) => e.kind)))
   const index = frameAt(r.frames, time)
@@ -117,20 +127,26 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     setMode('Events')
     pick(m)
     write(m.note || '')
+    recall(m.reflection || '')
     add(false)
     seek(m.t)
   }
   function patch(m: Mark, p: Partial<Mark>) {
     const next = { ...m, ...p }
-    if (!p.dismiss && filter !== 'Dismissed') {
+    if (p.dismiss === undefined) {
       pick(next)
       write(next.note || '')
+      recall(next.reflection || '')
     } else pick(undefined)
     update({ ...r, events: r.events.map((e) => (e === m ? next : e)) })
   }
   useEffect(() => {
-    if (picked && mode === 'Events')
-      active.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const row = active.current?.parentElement
+    const list = row?.parentElement
+    if (picked && mode === 'Events' && row && list) {
+      const y = row.getBoundingClientRect().top - list.getBoundingClientRect().top
+      if (y < 0 || y + row.clientHeight > list.clientHeight) list.scrollTop += y
+    }
   }, [picked, mode])
   useEffect(() => {
     const el = media.current!
@@ -221,6 +237,17 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
     },
   }
   const frame = r.frames[index]
+  const reflectionField = (
+    <label className="remember">
+      What do you remember?
+      <select value={reflection} onChange={(e) => recall(e.target.value)}>
+        <option value="">Choose a label (optional)</option>
+        {reflections.map((x) => (
+          <option key={x}>{x}</option>
+        ))}
+      </select>
+    </label>
+  )
   return (
     <>
       <div className="review-grid">
@@ -360,6 +387,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                     add(true)
                     pick(undefined)
                     write('')
+                    recall('')
                   }}
                 >
                   <Plus size={15} />
@@ -368,6 +396,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
               </div>
               {adding && (
                 <div className="edit-event">
+                  {reflectionField}
                   <label className="field">
                     Note at {fmt(time, 2)}
                     <textarea
@@ -381,13 +410,14 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                   <div className="row">
                     <button onClick={() => add(false)}>Cancel</button>
                     <button
-                      disabled={!note.trim()}
+                      disabled={!note.trim() && !reflection}
                       onClick={() => {
                         const m = {
                           t: time,
                           end: time,
                           kind: 'My note',
                           note: note.trim(),
+                          reflection,
                           detail: 'Your observation at this point in the recording.',
                         }
                         update({ ...r, events: ordered([...r.events, m]) })
@@ -415,8 +445,8 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                     >
                       <span className="event-dot" style={{ background: markColor(m.kind) }} />
                       <time>{fmt(m.t, 2)}</time>
-                      <strong>{m.kind === 'My note' ? m.note : m.kind}</strong>
-                      {m.note && m.kind !== 'My note' ? (
+                      <strong>{m.kind === 'My note' ? m.note || m.reflection : m.kind}</strong>
+                      {(m.note || m.reflection) && m.kind !== 'My note' ? (
                         <NotebookPen size={15} />
                       ) : (
                         <span className="mono">{m.kind !== 'My note' && dur(m)}</span>
@@ -453,6 +483,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                             )}
                           </button>
                         </div>
+                        {reflectionField}
                         <label>
                           <textarea
                             aria-label="Annotation"
@@ -463,10 +494,10 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                             onChange={(e) => write(e.target.value)}
                           />
                         </label>
-                        {note !== (m.note || '') && (
+                        {(note !== (m.note || '') || reflection !== (m.reflection || '')) && (
                           <button
-                            disabled={!note.trim() && m.kind === 'My note'}
-                            onClick={() => patch(m, { note: note.trim() })}
+                            disabled={!note.trim() && !reflection && m.kind === 'My note'}
+                            onClick={() => patch(m, { note: note.trim(), reflection })}
                           >
                             <Check size={13} />
                             Save note
@@ -501,7 +532,7 @@ export function Inspector({ session, update, speech, at, onPosition, target }: P
                       className="word-edit"
                       onSubmit={(e) => {
                         e.preventDefault()
-                        update(replaceWords(r, editWord(r.words, edit, draft)))
+                        update(replaceWords(r, editWord(r.words, edit, draft), session.chapters))
                         setEdit(-1)
                         pick(undefined)
                         filterBy('All events')
