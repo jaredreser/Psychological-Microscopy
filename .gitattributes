@@ -2,3 +2,4 @@
 *.wasm binary
 *.task binary
 *.onnx binary
+*.zip binary
