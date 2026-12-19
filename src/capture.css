@@ -1,0 +1,134 @@
+.file-drop {
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  align-items: center;
+  padding: 32px 13px;
+  text-align: center;
+  border-radius: 14px;
+  border: 1px dashed #686082;
+  background: #a998ff09;
+  min-width: 0;
+}
+.file-drop strong {
+  overflow-wrap: anywhere;
+}
+.file-drop svg {
+  color: var(--purple);
+  margin-bottom: 5px;
+  width: 30px;
+  height: 30px;
+}
+.file-drop:hover,
+.file-drop:focus-within {
+  background: #a998ff18;
+  border-color: #b9a4ff;
+}
+.file-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.consent {
+  padding: 14px;
+  border-radius: 12px;
+  background: #ffffff05;
+  font-size: 0.93rem;
+}
+.prompts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style-position: inside;
+  font-size: 14px;
+}
+.prompts li::marker {
+  color: var(--purple);
+  font-family: var(--mono);
+}
+.capture-video {
+  position: relative;
+  background: #06060c;
+  border-radius: 14px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.capture-video video {
+  object-fit: contain;
+  width: 100%;
+  max-height: 39vh;
+  transform: scaleX(-1);
+}
+.capture-video .timer,
+.meter {
+  position: absolute;
+  top: 13px;
+  left: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #080913c9;
+  border-radius: 7px;
+  padding: 8px 11px;
+  font: 12px var(--mono);
+}
+.capture-video .dot,
+.record-light {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff656c;
+  box-shadow: 0 0 10px #fb4b7566;
+}
+.meter {
+  left: auto;
+  right: 13px;
+}
+.meter i {
+  background: #56576b;
+  height: 4px;
+  width: 72px;
+  display: block;
+}
+.meter b {
+  height: 100%;
+  display: block;
+  background: var(--mint);
+}
+.prompt p {
+  color: #f0f0ff;
+  font-size: 17px;
+  font-weight: 570;
+  margin: 8px 0;
+}
+.prompt b {
+  color: var(--mint);
+  font-size: 13px;
+  display: block;
+  margin-top: 5px;
+}
+@media (max-width: 550px) {
+  .prompt p {
+    font-size: 15px;
+  }
+  .prompts {
+    grid-template-columns: 1fr;
+  }
+  .capture-video .meter i {
+    width: 35px;
+  }
+  .modal-inner .row button {
+    flex: 1;
+    font-size: 13px;
+    padding: 10px;
+    min-width: 125px;
+  }
+}

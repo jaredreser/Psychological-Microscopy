@@ -1,0 +1,17 @@
+node_modules/
+dist/
+public/models/
+public/wasm/
+.env*
+*.webm
+*.mp4
+*.mov
+*.wav
+!public/example.wav
+*.m4a
+*.mp3
+*.jsonl
+recordings/
+sessions/
+.DS_Store
+public/dependencies.txt
